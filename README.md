@@ -1,5 +1,7 @@
 # Stack Overflow Tag Suggester
 
+**Démo en ligne : https://stackoverflow-tag-suggester.onrender.com** (API : `/api/docs`). Le service gratuit se met en veille : la première visite peut prendre environ une minute.
+
 Application qui propose les tags d'une question Stack Overflow à partir de son titre (classification multi-labels sur les 50 tags les plus fréquents).
 
 Deux modèles au choix, issus du notebook `notebooks/Suggestion_tags_TFIDF_vs_BERT.ipynb` :
