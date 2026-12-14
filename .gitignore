@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# Les modèles ne sont pas versionnés : le TF-IDF est réentraîné par training/train_tfidf.py,
+# BERT est stocké sur le Hub Hugging Face.
+models/

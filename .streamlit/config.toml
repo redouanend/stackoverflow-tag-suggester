@@ -1,0 +1,12 @@
+[server]
+headless = true
+# Hugging Face Spaces affiche l'app dans un iframe : sans ces deux réglages, l'upload de fichiers échoue (erreur 403)
+enableXsrfProtection = false
+enableCORS = false
+maxUploadSize = 5
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"

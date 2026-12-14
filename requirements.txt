@@ -1,0 +1,14 @@
+# API, interface et modèle TF-IDF
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+streamlit>=1.40
+requests>=2.31
+pandas>=2.2
+numpy>=2.0
+scikit-learn==1.9.1
+joblib>=1.4
+
+# BERT : torch est installé à part dans le Dockerfile (version CPU, beaucoup plus légère)
+transformers>=4.45
+huggingface_hub>=0.24
