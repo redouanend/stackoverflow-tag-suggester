@@ -1,0 +1,15 @@
+# Blueprint Render : un service web Docker gratuit, redéployé à chaque push sur main.
+services:
+  - type: web
+    name: stackoverflow-tag-suggester
+    runtime: docker
+    plan: free
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      # BERT désactivé : l'offre gratuite (512 Mo de RAM) ne peut pas charger un modèle de 440 Mo.
+      # Sur une offre avec au moins 2 Go de RAM, mettre l'identifiant du dépôt du Hub, par exemple
+      # redouanend/bert-stackoverflow-tags
+      - key: BERT_MODEL_ID
+        value: ""

@@ -52,7 +52,7 @@ with st.sidebar:
     available = [m for m in MODEL_LABELS if status[m]["configured"]]
     model = st.radio("Modèle", available, format_func=MODEL_LABELS.get)
     if not status["bert"]["configured"]:
-        st.info("BERT n'est pas configuré sur ce serveur (variable BERT_MODEL_ID).")
+        st.info("BERT n'est pas activé sur ce serveur : il demande plus de mémoire que l'hébergement gratuit. Il reste utilisable en local (voir le README).")
     elif status["bert"]["error"]:
         st.warning(status["bert"]["error"])
     elif model == "bert" and not status["bert"]["loaded"]:

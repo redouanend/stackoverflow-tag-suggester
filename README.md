@@ -1,12 +1,3 @@
----
-title: Stack Overflow Tag Suggester
-colorFrom: blue
-colorTo: indigo
-sdk: docker
-app_port: 7860
-pinned: false
----
-
 # Stack Overflow Tag Suggester
 
 Application qui propose les tags d'une question Stack Overflow à partir de son titre (classification multi-labels sur les 50 tags les plus fréquents).
@@ -21,7 +12,7 @@ Deux modèles au choix, issus du notebook `notebooks/Suggestion_tags_TFIDF_vs_BE
 ## Architecture
 
 ```
-                    port 7860 (seul port exposé par Hugging Face Spaces)
+          port exposé ($PORT sur Render, 7860 par défaut)
                               │
                            nginx
                  ┌────────────┴────────────┐
@@ -33,7 +24,7 @@ Deux modèles au choix, issus du notebook `notebooks/Suggestion_tags_TFIDF_vs_BE
    TF-IDF (joblib)   BERT (checkpoint du Hub)
 ```
 
-Les trois services tournent dans un seul conteneur Docker, lancé par `start.sh`.
+Les trois services tournent dans un seul conteneur Docker, lancé par `start.sh`. nginx expose un seul port public : l'interface à la racine et l'API sous `/api`.
 
 ## 1. Sauvegarde des modèles
 
@@ -42,7 +33,7 @@ Les trois services tournent dans un seul conteneur Docker, lancé par `start.sh`
 
 ## 2. API (FastAPI)
 
-Documentation interactive : `/api/docs` sur le Space, `http://localhost:8000/docs` en local.
+Documentation interactive : `/api/docs` sur le site déployé, `http://localhost:8000/docs` en local.
 
 | Méthode | Route | Rôle |
 |---|---|---|
@@ -90,15 +81,15 @@ docker run -p 7860:7860 -e BERT_MODEL_ID=redouanend/bert-stackoverflow-tags tag-
 # Interface : http://localhost:7860   API : http://localhost:7860/api/docs
 ```
 
-### Sur Hugging Face Spaces, depuis GitHub
+### En ligne, sur Render
 
-1. Publier le checkpoint BERT : à la fin du notebook dans Colab, exécuter `training/export_bert_to_hub.py`.
-2. Créer un Space de type **Docker** (vide) sur huggingface.co.
-3. Dans les paramètres du Space, ajouter la variable `BERT_MODEL_ID` = `redouanend/bert-stackoverflow-tags`.
-4. Dans le dépôt GitHub (Settings → Secrets and variables → Actions) :
-   - secret `HF_TOKEN` : un token Hugging Face avec droit d'écriture ;
-   - variables `HF_USERNAME` et `HF_SPACE` : ton nom d'utilisateur et le nom du Space.
-5. À chaque `git push` sur `main`, le workflow `.github/workflows/deploy.yml` lance les tests, puis pousse le code vers le Space, qui reconstruit l'image Docker.
+Le service est décrit dans `render.yaml` (service web Docker, offre gratuite). Render est connecté au dépôt GitHub et reconstruit l'image à chaque `git push` sur `main` ; le workflow GitHub Actions `tests.yml` lance les tests à chaque push.
+
+Limites de l'offre gratuite de Render :
+- **512 Mo de RAM** : seul le modèle TF-IDF est actif en ligne. BERT (440 Mo de poids, plus PyTorch) ne tient pas en mémoire ; il reste utilisable en local avec Docker, ou en ligne sur une offre d'au moins 2 Go de RAM en renseignant `BERT_MODEL_ID`.
+- **Mise en veille** après 15 minutes sans visite : la première visite suivante prend environ une minute.
+
+Pourquoi pas Hugging Face Spaces : les Spaces Docker et Gradio demandent désormais un abonnement payant ; seuls les Spaces statiques, sans serveur Python, restent gratuits. Le Dockerfile reste compatible avec un Space Docker (port 7860, utilisateur 1000) si l'abonnement est disponible.
 
 ## Structure du dépôt
 
@@ -116,5 +107,6 @@ data/stackoverflow_posts.csv
 notebooks/                notebook d'expérimentation (les deux approches)
 tests/test_api.py         tests de l'API
 Dockerfile, start.sh      image Docker et lancement des trois services
-.github/workflows/        tests et déploiement automatique sur le Space
+.github/workflows/        tests automatiques à chaque push
+render.yaml               configuration du déploiement sur Render
 ```
