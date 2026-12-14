@@ -22,6 +22,8 @@ RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/wh
     && pip install --no-cache-dir -r requirements.txt
 
 COPY --chown=user . .
+# Le dossier de travail est créé par root : on le donne à l'utilisateur pour qu'il puisse y écrire models/
+RUN chown user:user /home/user/app
 USER user
 
 # Le modèle TF-IDF est entraîné pendant la construction de l'image (quelques secondes) :
