@@ -31,7 +31,7 @@ Les trois services tournent dans un seul conteneur Docker, lancé par `start.sh`
 ## 1. Sauvegarde des modèles
 
 - **TF-IDF + LinearSVC (scikit-learn)** : le vectoriseur, le classifieur, le seuil de décision et la liste des tags sont sauvegardés ensemble avec `joblib` (`training/train_tfidf.py`). Le fichier n'est pas versionné : il est recréé en quelques secondes pendant la construction de l'image Docker, ce qui garantit qu'il est compatible avec la version de scikit-learn installée.
-- **BERT (deep learning)** : on sauvegarde un **checkpoint**. Pendant l'entraînement, le notebook garde les poids de la meilleure epoch (F1 de validation), puis `save_pretrained` écrit le checkpoint : poids (`model.safetensors`), configuration, tokeniseur, et `inference_config.json` (seuil, longueur maximale, liste des tags dans l'ordre des sorties). Ce checkpoint est publié sur un dépôt de modèle du Hub Hugging Face avec `training/export_bert_to_hub.py`, parce qu'il est trop lourd pour GitHub.
+- **BERT (deep learning)** : on sauvegarde un **checkpoint**. Pendant l'entraînement, le notebook garde les poids de la meilleure epoch (F1 de validation), puis `save_pretrained` écrit le checkpoint : poids (`model.safetensors`), configuration, tokeniseur, et `inference_config.json` (seuil, longueur maximale, liste des tags dans l'ordre des sorties). Ce checkpoint est publié sur le Hub Hugging Face avec `training/export_bert_to_hub.py`, parce qu'il est trop lourd pour GitHub : **https://huggingface.co/redouanend/bert-stackoverflow-tags**.
 
 ## 2. API (FastAPI)
 
