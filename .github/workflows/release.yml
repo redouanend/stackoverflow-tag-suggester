@@ -1,5 +1,6 @@
-# Crée une release GitHub à chaque tag de version (ex. git tag v2.1.0 && git push origin v2.1.0).
-# Les tests doivent passer ; les notes de version sont extraites du CHANGELOG.
+# Release GitHub à chaque tag de version (git tag v2.1.0 && git push origin v2.1.0, ou tag créé
+# depuis l'interface GitHub). Les tests doivent passer ; les notes sont extraites du CHANGELOG.
+# Si la release existe déjà (créée à la main), ses notes sont remplacées par celles du CHANGELOG.
 name: release
 
 on:
@@ -29,4 +30,9 @@ jobs:
       - name: Release GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          fi
