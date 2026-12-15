@@ -15,7 +15,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.metrics import f1_score
+from sklearn.metrics import f1_score, jaccard_score, precision_score, recall_score
 from sklearn.model_selection import train_test_split
 from sklearn.multiclass import OneVsRestClassifier
 from sklearn.pipeline import FeatureUnion
@@ -73,20 +73,39 @@ def main():
     train_time = time.perf_counter() - t0
 
     threshold = tune_threshold(clf.decision_function(vectorizer.transform(val_df["clean"])), Y_val)
+    t0 = time.perf_counter()
     S_test = clf.decision_function(vectorizer.transform(test_df["clean"]))
+    latency_ms = (time.perf_counter() - t0) / len(test_df) * 1000
     P_test = decide(S_test, threshold)
+    top3 = np.argsort(-S_test, 1)[:, :3]
+    hits = np.take_along_axis(Y_test, top3, 1).sum(1)
+    tags = list(mlb.classes_)
     metrics = {
-        "f1_micro_test": round(f1_score(Y_test, P_test, average="micro"), 4),
-        "f1_macro_test": round(f1_score(Y_test, P_test, average="macro", zero_division=0), 4),
-        "n_train": len(train_df), "n_val": len(val_df), "n_test": len(test_df),
+        "f1_micro": round(f1_score(Y_test, P_test, average="micro"), 4),
+        "f1_macro": round(f1_score(Y_test, P_test, average="macro", zero_division=0), 4),
+        "precision_micro": round(precision_score(Y_test, P_test, average="micro"), 4),
+        "recall_micro": round(recall_score(Y_test, P_test, average="micro"), 4),
+        "jaccard_samples": round(jaccard_score(Y_test, P_test, average="samples"), 4),
+        "recall_at_3": round(float((hits / np.minimum(Y_test.sum(1), 3)).mean()), 4),
         "train_time_s": round(train_time, 2),
+        "latency_ms": round(latency_ms, 3),
     }
+    per_tag = {t: {"f1": round(f1_score(Y_test[:, i], P_test[:, i], zero_division=0), 4),
+                   "support": int(Y_test[:, i].sum())} for i, t in enumerate(tags)}
+    split = {"n_train": len(train_df), "n_val": len(val_df), "n_test": len(test_df)}
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     joblib.dump({"vectorizer": vectorizer, "model": clf, "threshold": threshold, "tags": list(mlb.classes_)},
                 out / "tfidf_linearsvc.joblib", compress=3)
-    (out / "metadata.json").write_text(json.dumps({"threshold": threshold, "tags": list(mlb.classes_), **metrics}, indent=2))
+    model_file = out / "tfidf_linearsvc.joblib"
+    metrics["size_mb"] = round(model_file.stat().st_size / 1e6, 1)
+    (out / "metadata.json").write_text(json.dumps(
+        {"threshold": threshold, "tags": tags, "split": split, "metrics": metrics, "per_tag": per_tag}, indent=2))
+    # Quelques questions du jeu de test (jamais vues à l'entraînement) pour la démo et le fichier d'exemple
+    sample = test_df.sample(40, random_state=SEED)
+    pd.DataFrame({"title": sample["title"], "tags": sample["tags"].str.join(";")}).to_csv(
+        out / "test_sample.csv", index=False)
     print(f"Modèle sauvegardé dans {out} | seuil={threshold:.3f} | {metrics}")
 
 

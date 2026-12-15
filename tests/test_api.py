@@ -88,3 +88,31 @@ def test_batch_missing_column(client):
 def test_batch_not_csv(client):
     r = client.post("/predict/batch", files={"file": ("x.bin", b"\x00\x01\x02", "application/octet-stream")})
     assert r.status_code == 400
+
+
+def test_predict_explain(client):
+    body = client.post("/predict", json={"question": "LINQ query to group by and sum in C#", "explain": True}).json()
+    assert body["tags"] == ["c#", "linq"]
+    assert body["explanations"]["linq"][0]["term"] == "linq"
+    assert body["threshold"] > 0 and body["latency_ms"] >= 0
+
+
+def test_predict_compare_without_bert(client):
+    body = client.post("/predict/compare", json={"question": "How to center a div with CSS"}).json()
+    assert "tfidf" in body["results"] and "bert" in body["unavailable"]
+    assert "css" in body["common_tags"]
+
+
+def test_metrics_and_cards(client):
+    m = client.get("/metrics").json()
+    assert m["test_size"] > 0
+    assert m["models"]["tfidf"]["f1_micro"] > m["models"]["baseline"]["f1_micro"]
+    card = client.get("/models/tfidf").json()
+    assert len(card["per_tag"]) == 50
+    assert client.get("/models/gpt").status_code == 422
+
+
+def test_tags_and_examples(client):
+    assert len(client.get("/tags").json()) == 50
+    ex = client.get("/examples?n=3").json()
+    assert len(ex) == 3 and ex[0]["tags"]

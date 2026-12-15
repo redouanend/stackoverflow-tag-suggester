@@ -1,0 +1,46 @@
+{
+  "tfidf": {
+    "label": "TF-IDF + LinearSVC",
+    "short": "TF-IDF",
+    "family": "Data science classique",
+    "description": "Vectorisation TF-IDF des mots (1-2) et des caractères (2-5), puis un LinearSVC par tag (One-vs-Rest, class_weight balanced). Seuil global choisi sur la validation.",
+    "score_kind": "marge du SVM",
+    "hardware": "CPU",
+    "metrics_source": "models/tfidf/metadata.json (recalculé à chaque build)"
+  },
+  "bert": {
+    "label": "BERT fine-tuné",
+    "short": "BERT",
+    "family": "Deep learning",
+    "description": "bert-base-uncased fine-tuné sur le titre brut (max 48 tokens), tête de classification multi-labels, BCEWithLogitsLoss avec pos_weight, lr 1e-4, arrêt anticipé sur le F1 de validation.",
+    "score_kind": "probabilité (sigmoïde)",
+    "hardware": "GPU T4 (entraînement), CPU (inférence)",
+    "hub_url": "https://huggingface.co/redouanend/bert-stackoverflow-tags",
+    "metrics_source": "notebook, jeu de test (même découpage 70/15/15, seed 42)",
+    "metrics": {
+      "f1_micro": 0.575,
+      "f1_macro": 0.529,
+      "precision_micro": 0.616,
+      "recall_micro": 0.538,
+      "jaccard_samples": 0.531,
+      "recall_at_3": 0.706,
+      "train_time_s": 198,
+      "latency_ms": 0.5,
+      "size_mb": 438
+    },
+    "threshold": 0.6465
+  },
+  "baseline": {
+    "label": "Baseline (tags les plus fréquents)",
+    "metrics": {
+      "f1_micro": 0.108
+    }
+  },
+  "comparison": {
+    "description": "Posts du jeu de test réussis par chaque modèle (critère de l'analyse croisée du notebook)",
+    "both_right": 362,
+    "only_tfidf": 50,
+    "only_bert": 35,
+    "both_wrong": 131
+  }
+}

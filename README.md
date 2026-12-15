@@ -40,15 +40,20 @@ Documentation interactive : `/api/docs` sur le site déployé, `http://localhost
 | Méthode | Route | Rôle |
 |---|---|---|
 | GET | `/health` | Vérifie que l'API répond |
-| GET | `/models` | Modèles disponibles et état de chargement |
-| POST | `/predict` | Une question → tags proposés et scores |
+| GET | `/models` | Modèles disponibles, état de chargement et métriques principales |
+| GET | `/models/{name}` | Fiche complète d'un modèle : description, seuil, métriques, F1 par tag |
+| GET | `/metrics` | Comparaison des modèles (et de la baseline) sur le même jeu de test |
+| GET | `/tags` | Les 50 tags que les modèles savent proposer |
+| GET | `/examples` | Questions du jeu de test avec leurs vrais tags |
+| POST | `/predict` | Une question → tags proposés, scores, seuil, latence ; avec `"explain": true`, les mots qui justifient chaque tag (TF-IDF) |
+| POST | `/predict/compare` | La même question envoyée à tous les modèles disponibles, avec les tags communs |
 | POST | `/predict/batch` | Fichier CSV avec une colonne `title` → même CSV avec une colonne `predicted_tags` |
 
 ```bash
 # Une question
 curl -X POST http://localhost:8000/predict -H "Content-Type: application/json" \
      -d '{"question": "LINQ query to group by and sum in C#", "model": "tfidf", "k_max": 3}'
-# {"question": "...", "model": "tfidf", "tags": ["c#", "linq", ".net"], "scores": {"c#": 1.8975, ...}}
+# {"question": "...", "model": "tfidf", "tags": ["c#", "linq"], "scores": {"c#": 1.48, ...}, "threshold": 0.075, "latency_ms": 5.7}
 
 # Un fichier
 curl -X POST "http://localhost:8000/predict/batch?model=tfidf&k_max=3" -F "file=@questions.csv" -o predictions.csv
@@ -58,7 +63,14 @@ Limites du batch : 5 Mo et 5 000 lignes par fichier. Pour le TF-IDF, les scores 
 
 ## 3. Interface (Streamlit)
 
-Deux onglets : une question (tags proposés et graphique des 5 meilleurs candidats) et un fichier CSV (aperçu, prédiction, téléchargement du résultat). Le choix du modèle et du nombre maximal de tags se fait dans la barre latérale.
+L'interface n'appelle que l'API. Quatre pages :
+
+- **Suggérer des tags** : choix du modèle (TF-IDF, BERT ou les deux en comparaison), questions du jeu de test en un clic (les tags proposés sont alors colorés juste / en trop / manqué), graphique des 5 meilleurs candidats avec la ligne du seuil, explication mot par mot (mots surlignés dans le titre), historique de la session.
+- **Fichier CSV** : envoi d'un fichier ou de l'exemple, prédiction, filtres, graphique des tags les plus proposés, téléchargement. Si le fichier a une colonne `tags`, l'application calcule le F1 micro, la précision et le rappel.
+- **Modèles et métriques** : fiches des deux modèles, toutes les métriques côte à côte avec la baseline, complémentarité des deux modèles, F1 par tag, justification du choix de déploiement.
+- **API** : schéma de l'architecture, liste des routes, requêtes à essayer en direct avec l'équivalent `curl`.
+
+Les métriques du TF-IDF sont recalculées à chaque build par `training/train_tfidf.py` ; celles de BERT viennent du notebook (`app/model_cards.json`).
 
 ## 4. Déploiement
 
@@ -100,7 +112,11 @@ app/
   preprocessing.py        nettoyage du texte et règle de décision (identiques au notebook)
   models.py               chargement des modèles TF-IDF et BERT, prédiction
   api.py                  API FastAPI
-ui/streamlit_app.py       interface Streamlit
+  model_cards.json        description des modèles, métriques de BERT et analyse croisée du notebook
+ui/
+  streamlit_app.py        point d'entrée et navigation
+  lib.py                  appels à l'API, style et composants partagés
+  views/                  les quatre pages
 training/
   train_tfidf.py          entraînement et sauvegarde du modèle TF-IDF
   export_bert_to_hub.py   publication du checkpoint BERT sur le Hub (à lancer dans Colab)

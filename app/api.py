@@ -5,6 +5,7 @@ Documentation interactive : http://localhost:8000/docs
 """
 import io
 import threading
+import time
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -14,12 +15,14 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import models
-from app.models import ModelUnavailable, Registry, predict
+from app.models import ModelUnavailable, Registry, load_cards, load_examples, predict
 
 MAX_FILE_MB = 5
 MAX_ROWS = 5000
 
 registry = Registry()
+CARDS = load_cards()
+EXAMPLES = load_examples()
 
 
 def _preload_bert():
@@ -35,13 +38,16 @@ async def lifespan(app: FastAPI):
     if models.BERT_MODEL_ID:
         # BERT (environ 440 Mo) est téléchargé en arrière-plan pour ne pas bloquer le démarrage
         threading.Thread(target=_preload_bert, daemon=True).start()
+    global CARDS, EXAMPLES
+    CARDS, EXAMPLES = load_cards(), load_examples()  # metadata.json est écrit au build, après l'import
     yield
 
 
 app = FastAPI(
     title="Stack Overflow Tag Suggester",
     description="Propose des tags pour une question Stack Overflow, avec un modèle TF-IDF + LinearSVC ou BERT fine-tuné.",
-    version="1.0.0",
+    version="2.0.0",
+    openapi_tags=[{"name": "Prédiction"}, {"name": "Modèles"}, {"name": "Service"}],
     lifespan=lifespan,
 )
 
@@ -52,13 +58,34 @@ class Question(BaseModel):
     question: str = Field(..., min_length=3, max_length=500, examples=["How to center a div horizontally with CSS?"])
     model: ModelName = "tfidf"
     k_max: int = Field(3, ge=1, le=5, description="Nombre maximal de tags proposés")
+    explain: bool = Field(False, description="TF-IDF seulement : renvoie les mots qui justifient chaque tag")
+
+
+class Term(BaseModel):
+    term: str
+    weight: float
 
 
 class Prediction(BaseModel):
     question: str
     model: ModelName
-    tags: list[str]
-    scores: dict[str, float]
+    tags: list[str] = Field(description="Tags proposés (règle : seuil, au moins 1, au plus k_max)")
+    scores: dict[str, float] = Field(description="Les 5 meilleurs candidats et leur score")
+    threshold: float = Field(description="Seuil de décision du modèle, choisi sur la validation")
+    latency_ms: float
+    explanations: dict[str, list[Term]] | None = None
+
+
+class CompareQuestion(BaseModel):
+    question: str = Field(..., min_length=3, max_length=500, examples=["LINQ query to group by and sum in C#"])
+    k_max: int = Field(3, ge=1, le=5)
+
+
+class Comparison(BaseModel):
+    question: str
+    results: dict[str, Prediction]
+    unavailable: dict[str, str] = Field(description="Modèles non disponibles sur ce serveur et la raison")
+    common_tags: list[str]
 
 
 def get_tagger(name: str):
@@ -68,26 +95,82 @@ def get_tagger(name: str):
         raise HTTPException(status_code=503, detail=str(e))
 
 
-@app.get("/health")
+def run_prediction(tagger, name: str, question: str, k_max: int, explain: bool = False) -> Prediction:
+    t0 = time.perf_counter()
+    result = predict(tagger, [question], k_max=k_max)[0]
+    latency = (time.perf_counter() - t0) * 1000
+    explanations = None
+    if explain and hasattr(tagger, "explain"):
+        explanations = tagger.explain(question, result["tags"])
+    return Prediction(question=question, model=name, threshold=round(float(tagger.threshold), 4),
+                      latency_ms=round(latency, 2), explanations=explanations, **result)
+
+
+@app.get("/health", tags=["Service"])
 def health():
     return {"status": "ok"}
 
 
-@app.get("/models")
+@app.get("/models", tags=["Modèles"])
 def list_models():
-    """Modèles disponibles et état de chargement."""
-    return registry.status()
+    """Modèles disponibles, état de chargement et métriques principales sur le jeu de test."""
+    status = registry.status()
+    for name, s in status.items():
+        card = CARDS.get(name, {})
+        s.update(label=card.get("label"), family=card.get("family"), metrics=card.get("metrics"))
+    return status
 
 
-@app.post("/predict", response_model=Prediction)
+@app.get("/models/{name}", tags=["Modèles"])
+def model_card(name: ModelName):
+    """Fiche complète d'un modèle : description, seuil, métriques globales et (TF-IDF) F1 par tag."""
+    return {**CARDS[name], **registry.status()[name]}
+
+
+@app.get("/metrics", tags=["Modèles"])
+def metrics():
+    """Comparaison des modèles sur le même jeu de test, avec la baseline et l'analyse croisée."""
+    return {
+        "test_size": CARDS["tfidf"].get("split", {}).get("n_test"),
+        "models": {n: {"label": CARDS[n]["label"], **CARDS[n].get("metrics", {})} for n in ("baseline", "tfidf", "bert")},
+        "comparison": CARDS["comparison"],
+    }
+
+
+@app.get("/tags", tags=["Modèles"])
+def list_tags():
+    """Les 50 tags que les modèles savent proposer."""
+    return CARDS["tfidf"].get("tags", [])
+
+
+@app.get("/examples", tags=["Modèles"])
+def examples(n: int = Query(8, ge=1, le=40)):
+    """Questions du jeu de test (jamais vues à l'entraînement) avec leurs vrais tags."""
+    return EXAMPLES[:n]
+
+
+@app.post("/predict", response_model=Prediction, response_model_exclude_none=True, tags=["Prédiction"])
 def predict_one(q: Question):
-    """Une seule question -> tags proposés."""
-    tagger = get_tagger(q.model)
-    result = predict(tagger, [q.question], k_max=q.k_max)[0]
-    return Prediction(question=q.question, model=q.model, **result)
+    """Une seule question -> tags proposés, scores des 5 meilleurs candidats et, si demandé, explication."""
+    return run_prediction(get_tagger(q.model), q.model, q.question, q.k_max, q.explain)
 
 
-@app.post("/predict/batch")
+@app.post("/predict/compare", response_model=Comparison, response_model_exclude_none=True, tags=["Prédiction"])
+def predict_compare(q: CompareQuestion):
+    """La même question envoyée à tous les modèles disponibles, pour les comparer."""
+    results, unavailable = {}, {}
+    for name in ("tfidf", "bert"):
+        try:
+            tagger = registry.get(name)
+        except ModelUnavailable as e:
+            unavailable[name] = str(e)
+            continue
+        results[name] = run_prediction(tagger, name, q.question, q.k_max, explain=True)
+    common = sorted(set.intersection(*(set(r.tags) for r in results.values()))) if results else []
+    return Comparison(question=q.question, results=results, unavailable=unavailable, common_tags=common)
+
+
+@app.post("/predict/batch", tags=["Prédiction"])
 async def predict_batch(
     file: UploadFile = File(..., description="CSV avec une colonne 'title'"),
     model: ModelName = Query("tfidf"),
