@@ -1,0 +1,163 @@
+{
+  "experiment": "tag-suggester-comparaison",
+  "selection": "meilleur F1 micro de validation",
+  "best_on_val": "mots + caractères + SVM C=0.1",
+  "deployed": "mots + caractères + SVM C=0.1",
+  "data_sha256": "574c65bce6f1",
+  "git_commit": "e4ed8ac",
+  "seed": "42",
+  "runs": [
+    {
+      "name": "mots + SVM",
+      "run_id": "be4f3584",
+      "params": {
+        "features": "mots 1-2",
+        "classifier": "LinearSVC",
+        "C": 0.1,
+        "class_weight": "balanced"
+      },
+      "metrics": {
+        "f1_micro_val": 0.5402,
+        "f1_micro_test": 0.5371,
+        "f1_macro_test": 0.4976,
+        "train_time_s": 0.26
+      },
+      "deployed": false
+    },
+    {
+      "name": "caractères + SVM",
+      "run_id": "91107554",
+      "params": {
+        "features": "caractères 2-5",
+        "classifier": "LinearSVC",
+        "C": 0.1,
+        "class_weight": "balanced"
+      },
+      "metrics": {
+        "f1_micro_val": 0.5636,
+        "f1_micro_test": 0.5659,
+        "f1_macro_test": 0.5136,
+        "train_time_s": 1.43
+      },
+      "deployed": false
+    },
+    {
+      "name": "mots + caractères + SVM C=0.03",
+      "run_id": "e1ceb803",
+      "params": {
+        "features": "mots 1-2 + caractères 2-5",
+        "classifier": "LinearSVC",
+        "C": 0.03,
+        "class_weight": "balanced"
+      },
+      "metrics": {
+        "f1_micro_val": 0.5688,
+        "f1_micro_test": 0.5725,
+        "f1_macro_test": 0.5372,
+        "train_time_s": 1.14
+      },
+      "deployed": false
+    },
+    {
+      "name": "mots + caractères + SVM C=0.1",
+      "run_id": "2417bbee",
+      "params": {
+        "features": "mots 1-2 + caractères 2-5",
+        "classifier": "LinearSVC",
+        "C": 0.1,
+        "class_weight": "balanced"
+      },
+      "metrics": {
+        "f1_micro_val": 0.5828,
+        "f1_micro_test": 0.5939,
+        "f1_macro_test": 0.5496,
+        "train_time_s": 0.94
+      },
+      "deployed": true
+    },
+    {
+      "name": "mots + caractères + SVM C=0.3",
+      "run_id": "a751d14d",
+      "params": {
+        "features": "mots 1-2 + caractères 2-5",
+        "classifier": "LinearSVC",
+        "C": 0.3,
+        "class_weight": "balanced"
+      },
+      "metrics": {
+        "f1_micro_val": 0.5806,
+        "f1_micro_test": 0.5928,
+        "f1_macro_test": 0.5416,
+        "train_time_s": 1.4
+      },
+      "deployed": false
+    },
+    {
+      "name": "mots + caractères + SVM C=1.0",
+      "run_id": "7bfd2e6a",
+      "params": {
+        "features": "mots 1-2 + caractères 2-5",
+        "classifier": "LinearSVC",
+        "C": 1.0,
+        "class_weight": "balanced"
+      },
+      "metrics": {
+        "f1_micro_val": 0.5756,
+        "f1_micro_test": 0.5814,
+        "f1_macro_test": 0.5363,
+        "train_time_s": 1.01
+      },
+      "deployed": false
+    },
+    {
+      "name": "mots + caractères + SVM sans pondération",
+      "run_id": "0e128092",
+      "params": {
+        "features": "mots 1-2 + caractères 2-5",
+        "classifier": "LinearSVC",
+        "C": 0.1,
+        "class_weight": "none"
+      },
+      "metrics": {
+        "f1_micro_val": 0.5767,
+        "f1_micro_test": 0.5931,
+        "f1_macro_test": 0.543,
+        "train_time_s": 1.0
+      },
+      "deployed": false
+    },
+    {
+      "name": "mots + caractères + LogReg",
+      "run_id": "857dd79e",
+      "params": {
+        "features": "mots 1-2 + caractères 2-5",
+        "classifier": "LogisticRegression",
+        "C": 10,
+        "class_weight": "balanced"
+      },
+      "metrics": {
+        "f1_micro_val": 0.5749,
+        "f1_micro_test": 0.5821,
+        "f1_macro_test": 0.531,
+        "train_time_s": 4.39
+      },
+      "deployed": false
+    },
+    {
+      "name": "mots + caractères + ComplementNB",
+      "run_id": "bcc7cb52",
+      "params": {
+        "features": "mots 1-2 + caractères 2-5",
+        "classifier": "ComplementNB",
+        "alpha": 0.3
+      },
+      "metrics": {
+        "f1_micro_val": 0.4724,
+        "f1_micro_test": 0.4653,
+        "f1_macro_test": 0.2953,
+        "train_time_s": 0.46
+      },
+      "deployed": false
+    }
+  ]
+}

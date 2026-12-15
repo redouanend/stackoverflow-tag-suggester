@@ -5,10 +5,11 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from lib import COLORS, SHORT, api_post, bert_disabled_callout, get_static, highlighted_question, status_pills, tag_chips
+from lib import (COLORS, SHORT, api_post, available, bert_disabled_callout, feedback_widget, get_static,
+                 highlighted_question, ink, status_pills, tag_chips)
 
 status = st.session_state.status
-bert_ok = status["bert"]["configured"] and not status["bert"]["error"]
+ok = {n: available(status, n) for n in ("tfidf", "bert", "ensemble")}
 examples = get_static("/examples", n=40)
 ss = st.session_state
 ss.setdefault("q", "")
@@ -49,8 +50,9 @@ st.write("")
 
 # ---------- choix du modèle ----------
 mode = st.segmented_control(
-    "Modèle", ["tfidf", "bert", "compare"], default="tfidf", key="mode",
-    format_func={"tfidf": "TF-IDF + SVM", "bert": "BERT fine-tuné", "compare": "Comparer les deux"}.get,
+    "Modèle", ["tfidf", "bert", "ensemble", "compare"], default="tfidf", key="mode",
+    format_func={"tfidf": "TF-IDF + SVM", "bert": "BERT fine-tuné", "ensemble": "Ensemble",
+                 "compare": "Comparer"}.get,
 )
 mode = mode or "tfidf"
 captions = {
@@ -58,12 +60,15 @@ captions = {
              "F1 micro 0,594 sur le jeu de test.",
     "bert": "Approche deep learning : bert-base-uncased fine-tuné, comprend le contexte mais pèse 440 Mo. "
             "F1 micro 0,575 sur le jeu de test.",
-    "compare": "La même question est envoyée aux deux modèles : vous voyez où ils sont d'accord et où ils divergent.",
+    "ensemble": "Combinaison des deux : probabilités de BERT et marges calibrées du SVM, moyennées avec un poids "
+                "choisi sur la validation. Les deux modèles ne se trompent pas sur les mêmes questions.",
+    "compare": "La même question est envoyée à tous les modèles disponibles : vous voyez où ils sont d'accord et où "
+               "ils divergent.",
 }
 st.caption(captions[mode])
 
-if mode == "bert" and not bert_ok:
-    bert_disabled_callout()
+if mode in ("bert", "ensemble") and not ok[mode]:
+    bert_disabled_callout(mode)
 
 # ---------- saisie ----------
 with st.container(border=True):
@@ -81,7 +86,7 @@ with st.container(border=True):
                                    "dans la limite de ce nombre.")
             explain = st.toggle("Expliquer les tags (TF-IDF)", value=True, key="explain")
     with c4:
-        disabled = len(ss.q.strip()) < 3 or (mode == "bert" and not bert_ok)
+        disabled = len(ss.q.strip()) < 3 or (mode in ok and not ok[mode])
         go = st.button("Suggérer les tags", type="primary", icon=":material/auto_awesome:", disabled=disabled,
                        use_container_width=True)
 k_max, explain = ss.get("k_max", 3), ss.get("explain", True)
@@ -110,20 +115,21 @@ def score_chart(pred: dict):
     color = COLORS[pred["model"]]
     base = alt.Chart(scores).encode(y=alt.Y("tag:N", sort="-x", title=None, axis=alt.Axis(labelFontSize=13)))
     bars = base.mark_bar(cornerRadiusEnd=4, height=18).encode(
-        x=alt.X("score:Q", title="probabilité" if pred["model"] == "bert" else "score (marge du SVM)"),
+        x=alt.X("score:Q", title="score (marge du SVM)" if pred["model"] == "tfidf" else "probabilité"),
         color=alt.condition("datum['proposé']", alt.value(color), alt.value(COLORS["muted"])),
         tooltip=["tag", alt.Tooltip("score:Q", format=".3f"), "proposé"],
     )
-    rule = alt.Chart(pd.DataFrame({"x": [pred["threshold"]]})).mark_rule(strokeDash=[4, 3], color="#495057").encode(
+    rule = alt.Chart(pd.DataFrame({"x": [pred["threshold"]]})).mark_rule(strokeDash=[4, 3], color=ink()).encode(
         x="x:Q")
     label = alt.Chart(pd.DataFrame({"x": [pred["threshold"]], "t": [f"seuil {pred['threshold']:.2f}"]})).mark_text(
-        align="left", dx=4, dy=-6, fontSize=11, color="#495057").encode(x="x:Q", text="t:N", y=alt.value(0))
+        align="left", dx=4, dy=-6, fontSize=11, color=ink()).encode(x="x:Q", text="t:N", y=alt.value(0))
     return (bars + rule + label).properties(height=200)
 
 
 def prediction_block(pred: dict, truth, question: str, show_explain: bool):
     tag_chips(pred["tags"], pred["model"], truth)
-    legend = f"{len(pred['tags'])} tag(s) proposé(s) en {pred['latency_ms']:.0f} ms"
+    legend = (f"{len(pred['tags'])} tag(s) proposé(s) en {pred['latency_ms']:.0f} ms · "
+              f"{SHORT[pred['model']]} v{pred['model_version']}")
     if truth is not None:
         found = len(set(pred["tags"]) & set(truth))
         legend += f" · {found} sur {len(truth)} vrai(s) tag(s) retrouvé(s) (vert : juste, rouge : en trop, pointillé : manqué)"
@@ -131,6 +137,7 @@ def prediction_block(pred: dict, truth, question: str, show_explain: bool):
     st.altair_chart(score_chart(pred), use_container_width=True)
     st.caption("Les 5 meilleurs candidats. Un tag est proposé s'il dépasse le seuil (ligne pointillée, choisi sur la "
                "validation pour maximiser le F1 micro) ; le meilleur est toujours proposé.")
+    feedback_widget(pred.get("prediction_id"), pred["model"])
     if show_explain and pred.get("explanations"):
         with st.expander("Pourquoi ces tags ?", expanded=True, icon=":material/lightbulb:"):
             highlighted_question(question, pred["explanations"])
@@ -150,20 +157,23 @@ if res:
     data, truth = res["data"], ss.truth
     if res["mode"] == "compare":
         common = set(data["common_tags"])
-        cols = st.columns(2, gap="large")
-        for col, name in zip(cols, ("tfidf", "bert")):
+        names = [n for n in ("tfidf", "bert", "ensemble") if n in data["results"]]
+        missing = [n for n in ("bert", "ensemble") if n not in data["results"]]
+        cols = st.columns(max(len(names), 2), gap="medium")
+        for col, name in zip(cols, names):
             with col, st.container(border=True):
                 st.markdown(f"#### {SHORT[name]}")
-                if name in data["results"]:
-                    prediction_block(data["results"][name], truth, res["question"], show_explain=False)
-                else:
-                    bert_disabled_callout()
-        if len(data["results"]) == 2:
-            a, b = (set(data["results"][n]["tags"]) for n in ("tfidf", "bert"))
-            msg = (f"Les deux modèles sont d'accord sur : {', '.join(sorted(common))}." if common
-                   else "Les deux modèles ne proposent aucun tag en commun.")
-            if a ^ b:
-                msg += f" Ils divergent sur : {', '.join(sorted(a ^ b))}."
+                prediction_block(data["results"][name], truth, res["question"], show_explain=False)
+        if missing:
+            with cols[len(names)] if len(names) < len(cols) else st.container():
+                bert_disabled_callout("bert")
+        if len(names) >= 2:
+            sets = {n: set(data["results"][n]["tags"]) for n in names}
+            union = set().union(*sets.values())
+            msg = (f"Tous les modèles sont d'accord sur : {', '.join(sorted(common))}." if common
+                   else "Les modèles ne proposent aucun tag en commun.")
+            if union - common:
+                msg += f" Ils divergent sur : {', '.join(sorted(union - common))}."
             st.info(msg, icon=":material/compare_arrows:")
     else:
         with st.container(border=True):

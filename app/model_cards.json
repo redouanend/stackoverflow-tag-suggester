@@ -6,7 +6,19 @@
     "description": "Vectorisation TF-IDF des mots (1-2) et des caractères (2-5), puis un LinearSVC par tag (One-vs-Rest, class_weight balanced). Seuil global choisi sur la validation.",
     "score_kind": "marge du SVM",
     "hardware": "CPU",
-    "metrics_source": "models/tfidf/metadata.json (recalculé à chaque build)"
+    "metrics_source": "models/tfidf/metadata.json (recalculé à chaque build)",
+    "versions": [
+      {
+        "version": "1.0.0",
+        "date": "2026-12-14",
+        "change": "Modèle du notebook : mots 1-2 + caractères 2-5, LinearSVC C=0.1, seuil 0.075"
+      },
+      {
+        "version": "1.1.0",
+        "date": "2026-12-15",
+        "change": "Mêmes hyperparamètres ; métadonnées de version, métriques détaillées, prédictions du test sauvegardées"
+      }
+    ]
   },
   "bert": {
     "label": "BERT fine-tuné",
@@ -28,7 +40,30 @@
       "latency_ms": 0.5,
       "size_mb": 438
     },
-    "threshold": 0.6465
+    "threshold": 0.6465,
+    "version": "1.0.0",
+    "versions": [
+      {
+        "version": "0.1.0",
+        "change": "Expérience du notebook : BERT gelé + mean pooling + régression logistique (F1 test 0.408), non publiée"
+      },
+      {
+        "version": "1.0.0",
+        "date": "2026-12-14",
+        "change": "Fine-tuning complet, lr 1e-4 avec pos_weight, publié sur le Hub"
+      }
+    ]
+  },
+  "ensemble": {
+    "label": "Ensemble TF-IDF + BERT",
+    "short": "Ensemble",
+    "family": "Combinaison",
+    "description": "Moyenne pondérée des probabilités de BERT et des marges calibrées du SVM (sigmoïde ajustée sur la validation). Poids et seuil choisis sur la validation.",
+    "score_kind": "probabilité combinée",
+    "hardware": "CPU (inférence)",
+    "version": "1.0.0",
+    "metrics_source": "training/tune_ensemble.py, jeu de test",
+    "versions": []
   },
   "baseline": {
     "label": "Baseline (tags les plus fréquents)",

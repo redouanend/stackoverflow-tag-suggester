@@ -5,3 +5,7 @@ __pycache__/
 # Les modèles ne sont pas versionnés : le TF-IDF est réentraîné par training/train_tfidf.py,
 # BERT est stocké sur le Hub Hugging Face.
 models/
+
+# Suivi d expériences MLflow (local)
+mlflow.db
+mlruns/

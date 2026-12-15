@@ -3,10 +3,11 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from lib import COLORS, SHORT, get_static
+from lib import COLORS, SHORT, get_static, ink
 
 m = get_static("/metrics")
 card_tfidf, card_bert = get_static("/models/tfidf"), get_static("/models/bert")
+card_ens = get_static("/models/ensemble")
 models = m["models"]
 n_test = m["test_size"]
 
@@ -34,6 +35,11 @@ for col, (name, card, other) in zip(cols, [("tfidf", card_tfidf, "bert"), ("bert
                      help=card["hardware"])
         r2[1].metric("Taille", f"{mt['size_mb']:.0f} Mo" if mt["size_mb"] < 100 else f"{mt['size_mb'] / 1000:.2f} Go")
         r2[2].metric("Seuil", f"{card['threshold']:.3f}", help=f"Sur le {card['score_kind']}")
+        with st.expander(f"Historique des versions (actuelle : v{card.get('version') or card['versions'][-1]['version']})",
+                         icon=":material/history:"):
+            for v in reversed(card.get("versions", [])):
+                st.markdown(f"**v{v['version']}** {('· ' + v['date']) if v.get('date') else ''}  \n"
+                            f"<span class='legend'>{v['change']}</span>", unsafe_allow_html=True)
         deployed = card["configured"] and not card["error"]
         st.markdown(f'<span class="status"><span class="dot" style="background:'
                     f'{COLORS["ok"] if deployed else COLORS["baseline"]}"></span>'
@@ -55,7 +61,7 @@ bars = base.mark_bar(cornerRadiusEnd=3).encode(
                                                 range=[COLORS["tfidf"], COLORS["bert"], COLORS["baseline"]]),
                     legend=alt.Legend(orient="top", title=None)),
     tooltip=["modèle", "métrique", alt.Tooltip("valeur:Q", format=".3f")])
-labels = base.mark_text(align="left", dx=4, fontSize=11, color="#3A3F4B").encode(text=alt.Text("valeur:Q", format=".3f"))
+labels = base.mark_text(align="left", dx=4, fontSize=11, color=ink()).encode(text=alt.Text("valeur:Q", format=".3f"))
 st.altair_chart((bars + labels).properties(height=alt.Step(16), width=560).facet(
     row=alt.Row("métrique:N", title=None, sort=list(LABELS.values()),
                 header=alt.Header(labelAngle=0, labelAlign="left", labelFontWeight="bold", labelPadding=6))))

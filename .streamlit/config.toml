@@ -11,15 +11,28 @@ gatherUsageStats = false
 [client]
 toolbarMode = "minimal"
 
+# Deux thèmes : l'utilisateur choisit clair, sombre ou celui du système dans le menu (en haut à droite)
 [theme]
-base = "light"
+primaryColor = "#E8590C"
+baseRadius = "0.6rem"
+showWidgetBorder = true
+
+[theme.light]
 primaryColor = "#E8590C"
 backgroundColor = "#F7F6F2"
 secondaryBackgroundColor = "#EFEDE6"
 textColor = "#16213E"
 borderColor = "#E3E0D6"
-baseRadius = "0.6rem"
-showWidgetBorder = true
 
-[theme.sidebar]
+[theme.light.sidebar]
 backgroundColor = "#FFFFFF"
+
+[theme.dark]
+primaryColor = "#F76707"
+backgroundColor = "#141622"
+secondaryBackgroundColor = "#1E2130"
+textColor = "#E9ECEF"
+borderColor = "#343A4D"
+
+[theme.dark.sidebar]
+backgroundColor = "#1A1C2A"

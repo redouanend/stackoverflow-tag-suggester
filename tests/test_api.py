@@ -15,7 +15,7 @@ def client():
 
 
 def test_health(client):
-    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/health").json()["status"] == "ok"
 
 
 def test_models_status(client):
@@ -116,3 +116,64 @@ def test_tags_and_examples(client):
     assert len(client.get("/tags").json()) == 50
     ex = client.get("/examples?n=3").json()
     assert len(ex) == 3 and ex[0]["tags"]
+
+
+# ---------- API v1 : versioning, suivi, analyse ----------
+
+def test_v1_routes_and_version_header(client):
+    r = client.get("/v1/health")
+    assert r.status_code == 200 and r.headers["X-API-Version"] == api.API_VERSION
+    v = client.get("/v1/version").json()
+    assert v["models"]["tfidf"]["model_version"] and v["models"]["tfidf"]["data_sha256"]
+    paths = client.get("/openapi.json").json()["paths"]
+    assert "/v1/predict" in paths and "/predict" not in paths  # anciennes routes masquées de la doc
+
+
+def test_prediction_carries_model_version_and_id(client):
+    body = client.post("/v1/predict", json={"question": "Python list comprehension with if else"}).json()
+    assert body["model_version"] and isinstance(body["prediction_id"], int)
+
+
+def test_feedback_and_stats(client):
+    pid = client.post("/v1/predict", json={"question": "How to use jQuery ajax"}).json()["prediction_id"]
+    assert client.post("/v1/feedback", json={"prediction_id": pid, "useful": True}).status_code == 201
+    assert client.post("/v1/feedback", json={"prediction_id": 10**9, "useful": True}).status_code == 404
+    s = client.get("/v1/stats").json()
+    assert s["total"] >= 1 and s["feedback"]["useful"] >= 1
+    assert 0 <= s["drift"]["tvd"] <= 1
+    assert "p95" in s["latency_ms"]["tfidf"]
+
+
+def test_error_analysis(client):
+    a = client.get("/v1/analysis/errors").json()
+    assert a["n"] == client.get("/v1/metrics").json()["test_size"]
+    assert sum(a["outcomes"].values()) == a["n"]
+    d = client.get("/v1/analysis/errors?tag=python").json()["tag"]
+    assert 0 <= d["recall"] <= 1
+    assert client.get("/v1/analysis/errors?tag=cobol").status_code == 404
+
+
+def test_experiments(client):
+    e = client.get("/v1/experiments").json()
+    assert e["deployed"] in [r["name"] for r in e["runs"]]
+
+
+def test_ensemble_unavailable_without_bert(client, monkeypatch):
+    monkeypatch.setattr(models, "BERT_MODEL_ID", "")
+    assert client.post("/v1/predict", json={"question": "Center a div", "model": "ensemble"}).status_code == 503
+    for n in ("bert", "ensemble"):
+        api.registry._errors.pop(n, None)
+        api.registry._permanent.discard(n)
+
+
+def test_ensemble_combines_scores():
+    tfidf = type("T", (), {"tags": np.array(["a", "b"]), "scores": lambda self, q: np.array([[2.0, -2.0]])})()
+    bert = type("B", (), {"tags": np.array(["a", "b"]), "scores": lambda self, q: np.array([[0.2, 0.6]])})()
+    cfg = {"tags": ["a", "b"], "weight_tfidf": 0.5, "platt_a": 1.0, "platt_b": 0.0, "threshold": 0.4}
+    s = models.EnsembleTagger(tfidf, bert, cfg).scores(["x"])[0]
+    assert np.allclose(s, [0.5 * (1 / (1 + np.exp(-2))) + 0.1, 0.5 * (1 / (1 + np.exp(2))) + 0.3])
+
+
+def test_stats_empty_database(tmp_path):
+    from app.tracking import Tracker
+    assert Tracker(tmp_path / "vide.db").stats({"python": 0.1})["total"] == 0

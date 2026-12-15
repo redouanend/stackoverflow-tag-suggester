@@ -6,10 +6,10 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from lib import COLORS, SHORT, api_post, bert_disabled_callout, get_static
+from lib import COLORS, SHORT, api_post, available, bert_disabled_callout, get_static
 
 status = st.session_state.status
-bert_ok = status["bert"]["configured"] and not status["bert"]["error"]
+ok = {n: available(status, n) for n in ("tfidf", "bert", "ensemble")}
 
 st.markdown('<div class="hero"><div class="eyebrow">Traitement par lot</div><h1>Tagger tout un fichier</h1>'
             "<p>Envoyez un CSV avec une colonne <code>title</code> : vous récupérez le même fichier avec une colonne "
@@ -49,12 +49,12 @@ with st.container(border=True):
         st.session_state.batch_result = None
 
     m1, m2 = st.columns(2)
-    model = m1.segmented_control("Modèle", ["tfidf", "bert"], default="tfidf", format_func=SHORT.get, key="batch_model")
+    model = m1.segmented_control("Modèle", ["tfidf", "bert", "ensemble"], default="tfidf", format_func=SHORT.get, key="batch_model")
     model = model or "tfidf"
     k_max = m2.slider("Nombre maximal de tags", 1, 5, 3, key="batch_k")
 
-if model == "bert" and not bert_ok:
-    bert_disabled_callout()
+if not ok[model]:
+    bert_disabled_callout(model)
 
 file = st.session_state.get("batch_file")
 if file is None:
@@ -76,7 +76,7 @@ if has_truth:
     st.success("Colonne `tags` détectée : les prédictions seront comparées aux vrais tags.", icon=":material/fact_check:")
 
 if st.button(f"Prédire les tags des {len(preview)} questions", type="primary", icon=":material/auto_awesome:",
-             disabled=model == "bert" and not bert_ok):
+             disabled=not ok[model]):
     t0 = time.perf_counter()
     with st.spinner("Prédiction en cours..."):
         text, err = api_post("/predict/batch", params={"model": model, "k_max": k_max},

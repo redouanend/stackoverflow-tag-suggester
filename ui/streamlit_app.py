@@ -22,6 +22,7 @@ if st.session_state.status is None:
 pages = [
     st.Page("views/suggest.py", title="Suggérer des tags", icon=":material/sell:", default=True),
     st.Page("views/batch.py", title="Fichier CSV", icon=":material/table_view:", url_path="fichier-csv"),
+    st.Page("views/dashboard.py", title="Dashboard", icon=":material/dashboard:", url_path="dashboard"),
     st.Page("views/metrics.py", title="Modèles et métriques", icon=":material/monitoring:", url_path="metriques"),
     st.Page("views/api.py", title="API", icon=":material/api:", url_path="guide-api"),
 ]
@@ -30,7 +31,7 @@ nav = st.navigation(pages)
 with st.sidebar:
     st.markdown('<div class="eyebrow">Projet NLP, EPF</div>', unsafe_allow_html=True)
     st.markdown("**Suggestion de tags Stack Overflow**")
-    st.caption("Deux approches comparées sur les mêmes 50 tags : TF-IDF + LinearSVC et BERT fine-tuné.")
+    st.caption("Deux approches comparées sur les mêmes 50 tags, TF-IDF + LinearSVC et BERT fine-tuné, plus leur ensemble.")
     history = st.session_state.get("history", [])
     if history:
         st.divider()

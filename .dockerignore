@@ -7,3 +7,5 @@ models/
 notebooks/
 tests/
 .venv/
+mlflow.db
+mlruns/

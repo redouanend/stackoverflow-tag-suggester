@@ -28,26 +28,34 @@ digraph {
     tfidf [label="TF-IDF + SVM\\n(joblib, 8 Mo)"];
   }
   hub [label="Hugging Face Hub\\nBERT (440 Mo)", fillcolor="#F3F0FF"];
-  user -> nginx; nginx -> ui [label="/"]; nginx -> api [label="/api"]; ui -> api [label="HTTP"];
-  api -> tfidf; api -> hub [style=dashed, label="si BERT_MODEL_ID"];
+    db [label="SQLite\\njournal + retours", shape=cylinder, fillcolor="#FFF9DB"];
+  user -> nginx; nginx -> ui [label="/"]; nginx -> api [label="/api"]; ui -> api [label="HTTP /v1"];
+  api -> tfidf; api -> db; api -> hub [style=dashed, label="si BERT_MODEL_ID"];
 }
 """, use_container_width=True)
 with right:
     st.markdown("**Les routes**")
     routes = [
-        ("get", "/health", "Le service est-il vivant ? (utilisé par Render)"),
-        ("get", "/models", "Modèles disponibles, état et métriques"),
-        ("get", "/models/{name}", "Fiche complète d'un modèle, F1 par tag"),
+        ("get", "/health", "Le service est-il vivant ? (Render)"),
+        ("get", "/version", "Version de l'API et provenance des modèles"),
+        ("get", "/models", "Modèles disponibles, état, version, métriques"),
+        ("get", "/models/{name}", "Fiche d'un modèle, historique, F1 par tag"),
         ("get", "/metrics", "Comparaison des modèles sur le test"),
+        ("get", "/experiments", "Runs MLflow et configuration retenue"),
+        ("get", "/analysis/errors", "Analyse d'erreurs sur le test"),
         ("get", "/tags", "Les 50 tags possibles"),
-        ("get", "/examples", "Questions du test avec leurs vrais tags"),
-        ("post", "/predict", "Une question, tags et explication"),
-        ("post", "/predict/compare", "La même question aux deux modèles"),
+        ("get", "/examples", "Questions du test et vrais tags"),
+        ("post", "/predict", "Une question : tags, scores, explication"),
+        ("post", "/predict/compare", "La même question à tous les modèles"),
         ("post", "/predict/batch", "Un CSV, le même CSV avec les tags"),
+        ("post", "/feedback", "Retour utilisateur sur une prédiction"),
+        ("get", "/stats", "Usage, latence, dérive, satisfaction"),
     ]
     st.markdown("".join(f'<div style="margin-bottom:.35rem"><span class="method {m}">{m.upper()}</span> '
-                        f'<code>{p}</code> <span class="legend">{d}</span></div>' for m, p, d in routes),
+                        f'<code>/v1{p}</code> <span class="legend">{d}</span></div>' for m, p, d in routes),
                 unsafe_allow_html=True)
+    st.markdown("**Versioning** : préfixe `/v1`, en-tête `X-API-Version` sur chaque réponse, version du modèle "
+                "dans chaque prédiction. Les anciennes routes sans préfixe répondent encore (compatibilité).")
     st.markdown("**Codes d'erreur** : `422` entrée invalide (validation Pydantic), `400` CSV illisible ou sans "
                 "colonne `title`, `413` fichier trop gros, `503` modèle indisponible.")
 
@@ -58,9 +66,9 @@ TRY = {
                                            "model": "tfidf", "k_max": 3, "explain": True}),
     "POST /predict/compare": ("post", "/predict/compare", {"question": "LINQ query to group by and sum in C#", "k_max": 3}),
     "POST /predict (erreur 422)": ("post", "/predict", {"question": "", "model": "gpt"}),
-    "GET /models": ("get", "/models", None),
+    "GET /version": ("get", "/version", None),
+    "GET /stats": ("get", "/stats", None),
     "GET /metrics": ("get", "/metrics", None),
-    "GET /tags": ("get", "/tags", None),
 }
 choice = st.segmented_control("Requête", list(TRY), default="POST /predict", key="try") or "POST /predict"
 method, path, body = TRY[choice]
@@ -71,7 +79,7 @@ with c1:
         edited = st.text_area("Corps de la requête (JSON, modifiable)", json.dumps(body, indent=2, ensure_ascii=False),
                               height=170, key=f"body_{choice}")
     public = PUBLIC_API_URL if PUBLIC_API_URL.startswith("http") else f"https://<votre-domaine>{PUBLIC_API_URL}"
-    curl = f"curl -X {method.upper()} {public}{path}"
+    curl = f"curl -i -X {method.upper()} {public}/v1{path}"
     if edited:
         curl += f" \\\n  -H 'Content-Type: application/json' \\\n  -d '{json.dumps(json.loads(edited), ensure_ascii=False)}'" \
             if edited.strip().startswith("{") else ""
@@ -85,10 +93,11 @@ with c2:
         except json.JSONDecodeError as e:
             st.error(f"JSON invalide : {e}")
             st.stop()
-        r = requests.request(method, f"{API_URL}{path}", json=payload, timeout=120)
+        r = requests.request(method, f"{API_URL}/v1{path}", json=payload, timeout=120)
         ok = r.status_code < 400
         st.markdown(f'<span class="method {"post" if ok else ""}" style="background:{"#2B8A3E" if ok else "#C92A2A"}">'
-                    f"{r.status_code}</span> &nbsp; <span class='legend'>{r.elapsed.total_seconds() * 1000:.0f} ms</span>",
+                    f"{r.status_code}</span> &nbsp; <span class='legend'>{r.elapsed.total_seconds() * 1000:.0f} ms · "
+                    f"X-API-Version: {r.headers.get('X-API-Version')}</span>",
                     unsafe_allow_html=True)
         st.json(r.json(), expanded=2)
     else:
