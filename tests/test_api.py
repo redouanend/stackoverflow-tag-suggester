@@ -177,3 +177,29 @@ def test_ensemble_combines_scores():
 def test_stats_empty_database(tmp_path):
     from app.tracking import Tracker
     assert Tracker(tmp_path / "vide.db").stats({"python": 0.1})["total"] == 0
+
+
+def test_ensemble_loads_versioned_config(client):
+    """Avec un faux BERT déjà chargé, le registre construit l'ensemble à partir de app/ensemble_config.json."""
+    tags = client.get("/v1/tags").json()
+
+    class FakeBert:
+        threshold, version = 0.5, "1.0.0"
+
+        def __init__(self):
+            self.tags = np.array(tags)
+
+        def scores(self, questions):
+            s = np.full((len(questions), len(tags)), 0.05)
+            s[:, tags.index("css")] = 0.95
+            return s
+
+    api.registry._models["bert"] = FakeBert()
+    try:
+        body = client.post("/v1/predict", json={"question": "How to center a div with CSS", "model": "ensemble"}).json()
+        assert body["model"] == "ensemble" and body["model_version"] == "1.0.0"
+        assert "css" in body["tags"]
+        assert len(client.post("/v1/predict/compare", json={"question": "Center a div in CSS"}).json()["results"]) == 3
+    finally:
+        for n in ("bert", "ensemble"):
+            api.registry._models.pop(n, None)

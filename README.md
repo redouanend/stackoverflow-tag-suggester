@@ -4,12 +4,15 @@
 
 Application qui propose les tags d'une question Stack Overflow à partir de son titre (classification multi-labels sur les 50 tags les plus fréquents).
 
-Deux modèles au choix, issus du notebook `notebooks/Suggestion_tags_TFIDF_vs_BERT.ipynb` :
+Trois modèles, issus du notebook `notebooks/Suggestion_tags_TFIDF_vs_BERT.ipynb`, évalués sur le même jeu de test (578 questions) :
 
-| Modèle | F1 micro (test) | Recall@3 | Taille |
-|---|---|---|---|
-| TF-IDF + LinearSVC | 0,594 | 0,723 | 8 Mo |
-| BERT fine-tuné (`bert-base-uncased`) | 0,575 | 0,706 | 438 Mo |
+| Modèle | Version | F1 micro | F1 macro | Recall@3 | Taille | En ligne |
+|---|---|---|---|---|---|---|
+| TF-IDF + LinearSVC | 1.1.0 | 0,594 | 0,550 | 0,723 | 8 Mo | oui |
+| BERT fine-tuné (`bert-base-uncased`) | 1.0.0 | 0,575 | 0,529 | 0,706 | 438 Mo | local |
+| Ensemble TF-IDF + BERT | 1.0.0 | 0,594 | **0,575** | **0,738** | 446 Mo | local |
+
+Versions de l'application : voir le [CHANGELOG](CHANGELOG.md) et les [releases](https://github.com/redouanend/stackoverflow-tag-suggester/releases).
 
 ## Architecture
 
@@ -22,8 +25,8 @@ Deux modèles au choix, issus du notebook `notebooks/Suggestion_tags_TFIDF_vs_BE
                  │                         │
         FastAPI (port 8000)  ◄──────  Streamlit (port 8501)
                  │              appels HTTP
-        ┌────────┴────────┐
-   TF-IDF (joblib)   BERT (checkpoint du Hub)
+        ┌────────┼─────────────────┐
+   TF-IDF (joblib)  BERT (Hub)   SQLite (journal des prédictions, retours)
 ```
 
 Les trois services tournent dans un seul conteneur Docker, lancé par `start.sh`. nginx expose un seul port public : l'interface à la racine et l'API sous `/api`.
@@ -37,42 +40,59 @@ Les trois services tournent dans un seul conteneur Docker, lancé par `start.sh`
 
 Documentation interactive : `/api/docs` sur le site déployé, `http://localhost:8000/docs` en local.
 
+**Versioning** : toutes les routes sont sous `/v1` ; chaque réponse porte l'en-tête `X-API-Version` et chaque prédiction la version du modèle (`model_version`). Les anciennes routes sans préfixe répondent encore pour ne pas casser les clients (retrait prévu en 3.0.0).
+
 | Méthode | Route | Rôle |
 |---|---|---|
-| GET | `/health` | Vérifie que l'API répond |
-| GET | `/models` | Modèles disponibles, état de chargement et métriques principales |
-| GET | `/models/{name}` | Fiche complète d'un modèle : description, seuil, métriques, F1 par tag |
-| GET | `/metrics` | Comparaison des modèles (et de la baseline) sur le même jeu de test |
-| GET | `/tags` | Les 50 tags que les modèles savent proposer |
-| GET | `/examples` | Questions du jeu de test avec leurs vrais tags |
-| POST | `/predict` | Une question → tags proposés, scores, seuil, latence ; avec `"explain": true`, les mots qui justifient chaque tag (TF-IDF) |
-| POST | `/predict/compare` | La même question envoyée à tous les modèles disponibles, avec les tags communs |
-| POST | `/predict/batch` | Fichier CSV avec une colonne `title` → même CSV avec une colonne `predicted_tags` |
+| GET | `/v1/health` | Vérifie que l'API répond |
+| GET | `/v1/version` | Version de l'API ; pour chaque modèle : version, date d'entraînement, empreinte des données, commit, bibliothèques |
+| GET | `/v1/models` | Modèles disponibles, état, version, métriques principales |
+| GET | `/v1/models/{name}` | Fiche d'un modèle : description, historique des versions, seuil, métriques, F1 par tag |
+| GET | `/v1/metrics` | Comparaison des modèles (et de la baseline) sur le même jeu de test |
+| GET | `/v1/experiments` | Runs MLflow : configurations testées, métriques, configuration déployée |
+| GET | `/v1/analysis/errors` | Analyse d'erreurs sur le test (confusions, exemples ratés, détail par tag) |
+| GET | `/v1/tags`, `/v1/examples` | Les 50 tags ; questions du test avec leurs vrais tags |
+| POST | `/v1/predict` | Une question : tags, scores, seuil, latence, version ; `"explain": true` donne les mots qui justifient chaque tag |
+| POST | `/v1/predict/compare` | La même question envoyée à tous les modèles disponibles |
+| POST | `/v1/predict/batch` | Fichier CSV avec une colonne `title` → même CSV avec une colonne `predicted_tags` |
+| POST | `/v1/feedback` | Retour utilisateur (utile / pas utile) sur une prédiction |
+| GET | `/v1/stats` | Volume, latence p50/p95, répartition, dérive des tags, satisfaction |
 
 ```bash
-# Une question
-curl -X POST http://localhost:8000/predict -H "Content-Type: application/json" \
+# Une question (-i pour voir l'en-tête X-API-Version)
+curl -i -X POST http://localhost:8000/v1/predict -H "Content-Type: application/json" \
      -d '{"question": "LINQ query to group by and sum in C#", "model": "tfidf", "k_max": 3}'
-# {"question": "...", "model": "tfidf", "tags": ["c#", "linq"], "scores": {"c#": 1.48, ...}, "threshold": 0.075, "latency_ms": 5.7}
+# {"prediction_id": 1, "model_version": "1.1.0", "tags": ["c#", "linq"], "scores": {...}, "threshold": 0.075, ...}
 
 # Un fichier
-curl -X POST "http://localhost:8000/predict/batch?model=tfidf&k_max=3" -F "file=@questions.csv" -o predictions.csv
+curl -X POST "http://localhost:8000/v1/predict/batch?model=tfidf&k_max=3" -F "file=@questions.csv" -o predictions.csv
 ```
 
-Limites du batch : 5 Mo et 5 000 lignes par fichier. Pour le TF-IDF, les scores sont des marges du SVM ; pour BERT, des probabilités.
+Limites du batch : 5 Mo et 5 000 lignes par fichier. Codes d'erreur : 422 (entrée invalide), 400 (CSV illisible ou sans `title`), 404, 413 (trop gros), 503 (modèle indisponible).
 
 ## 3. Interface (Streamlit)
 
-L'interface n'appelle que l'API. Quatre pages :
+L'interface n'appelle que l'API. Cinq pages, en thème clair ou sombre (menu en haut à droite), utilisables sur téléphone :
 
-- **Suggérer des tags** : choix du modèle (TF-IDF, BERT ou les deux en comparaison), questions du jeu de test en un clic (les tags proposés sont alors colorés juste / en trop / manqué), graphique des 5 meilleurs candidats avec la ligne du seuil, explication mot par mot (mots surlignés dans le titre), historique de la session.
-- **Fichier CSV** : envoi d'un fichier ou de l'exemple, prédiction, filtres, graphique des tags les plus proposés, téléchargement. Si le fichier a une colonne `tags`, l'application calcule le F1 micro, la précision et le rappel.
-- **Modèles et métriques** : fiches des deux modèles, toutes les métriques côte à côte avec la baseline, complémentarité des deux modèles, F1 par tag, justification du choix de déploiement.
-- **API** : schéma de l'architecture, liste des routes, requêtes à essayer en direct avec l'équivalent `curl`.
+- **Suggérer des tags** : choix du modèle (TF-IDF, BERT, ensemble, ou comparaison), questions du jeu de test en un clic (tags colorés juste / en trop / manqué), graphique des 5 meilleurs candidats avec le seuil, explication mot par mot, pouces pour donner son avis, historique de la session.
+- **Fichier CSV** : envoi d'un fichier ou de l'exemple, prédiction, filtres, graphique des tags proposés, téléchargement. Avec une colonne `tags`, l'application calcule le F1 micro, la précision et le rappel.
+- **Dashboard** : usage en direct (volume, latence p50/p95, routes, satisfaction, dernières prédictions), dérive des tags par rapport à l'entraînement, analyse d'erreurs interactive, expériences MLflow, versions déployées. Un bouton envoie du trafic de démo (marqué comme tel dans le journal).
+- **Modèles et métriques** : fiches des trois modèles avec leur historique de versions, toutes les métriques côte à côte, complémentarité, réglage de l'ensemble, F1 par tag, choix du déploiement.
+- **API** : architecture, routes, requêtes à essayer en direct avec l'équivalent `curl`.
 
-Les métriques du TF-IDF sont recalculées à chaque build par `training/train_tfidf.py` ; celles de BERT viennent du notebook (`app/model_cards.json`).
+## 4. Versioning, expériences et ensemble
 
-## 4. Déploiement
+- **Code** : versions SemVer, [CHANGELOG](CHANGELOG.md), tag git `vX.Y.Z` ; le workflow `release.yml` relance les tests et publie la release GitHub avec les notes du CHANGELOG.
+- **Modèles** : `training/train_tfidf.py` écrit dans `metadata.json` la version du modèle, la date, l'empreinte SHA-256 des données, le commit et les versions de Python et scikit-learn. BERT est versionné sur le Hub ; `BERT_REVISION` épingle un commit précis du dépôt. Historique des versions dans `app/model_cards.json`.
+- **Expériences** : `training/experiments.py` rejoue 9 configurations (features, classifieurs, C, pondération) et les enregistre dans MLflow ; la configuration déployée est la meilleure sur la validation.
+  ```bash
+  pip install -r requirements-train.txt
+  python training/experiments.py
+  mlflow ui --backend-store-uri sqlite:///mlflow.db     # http://localhost:5000
+  ```
+- **Ensemble** : `training/tune_ensemble.py` (exécuté sur Colab, BERT n'étant pas accessible partout) calibre les marges du SVM (Platt), cherche le poids w de `w * p_tfidf + (1 - w) * p_bert` et le seuil sur la validation, puis mesure le test. Résultat versionné dans `app/ensemble_config.json` : w = 0,8 ; même F1 micro que le TF-IDF, F1 macro +0,026, au moins un bon tag sur 73,2 % des questions (71,3 % pour le TF-IDF seul).
+
+## 5. Déploiement
 
 ### En local
 
@@ -87,21 +107,24 @@ pytest -q                                                            # tests de 
 
 Pour activer BERT en local : `export BERT_MODEL_ID=redouanend/bert-stackoverflow-tags` (ou le chemin d'un dossier de checkpoint) avant de lancer l'API.
 
-### Avec Docker
+### Avec Docker, avec BERT et l'ensemble (recommandé pour la démo complète)
 
 ```bash
-docker build -t tag-suggester .
-docker run -p 7860:7860 -e BERT_MODEL_ID=redouanend/bert-stackoverflow-tags tag-suggester
+./start_local.sh          # Linux / macOS
+.\start_local.ps1         # Windows PowerShell
 # Interface : http://localhost:7860   API : http://localhost:7860/api/docs
 ```
+
+Le script construit l'image, active BERT et l'ensemble, garde le modèle téléchargé et le journal des prédictions dans des volumes Docker. Il faut Docker démarré et environ 3 Go de RAM libres.
 
 ### En ligne, sur Render
 
 Le service est décrit dans `render.yaml` (service web Docker, offre gratuite). Render est connecté au dépôt GitHub et reconstruit l'image à chaque `git push` sur `main` ; le workflow GitHub Actions `tests.yml` lance les tests à chaque push.
 
 Limites de l'offre gratuite de Render :
-- **512 Mo de RAM** : seul le modèle TF-IDF est actif en ligne. BERT (440 Mo de poids, plus PyTorch) ne tient pas en mémoire ; il reste utilisable en local avec Docker, ou en ligne sur une offre d'au moins 2 Go de RAM en renseignant `BERT_MODEL_ID`.
+- **512 Mo de RAM** : seul le modèle TF-IDF est actif en ligne (BERT et l'ensemble s'activent en local). BERT (440 Mo de poids, plus PyTorch) ne tient pas en mémoire ; il reste utilisable en local avec Docker, ou en ligne sur une offre d'au moins 2 Go de RAM en renseignant `BERT_MODEL_ID`.
 - **Mise en veille** après 15 minutes sans visite : la première visite suivante prend environ une minute.
+- **Disque non persistant** : le journal des prédictions (dashboard) repart de zéro après une mise en veille ou un redéploiement. `PREDICTION_DB` permet de le placer sur un disque persistant.
 
 Pourquoi pas Hugging Face Spaces : les Spaces Docker et Gradio demandent désormais un abonnement payant ; seuls les Spaces statiques, sans serveur Python, restent gratuits. Le Dockerfile reste compatible avec un Space Docker (port 7860, utilisateur 1000) si l'abonnement est disponible.
 
@@ -110,21 +133,29 @@ Pourquoi pas Hugging Face Spaces : les Spaces Docker et Gradio demandent désorm
 ```
 app/
   preprocessing.py        nettoyage du texte et règle de décision (identiques au notebook)
-  models.py               chargement des modèles TF-IDF et BERT, prédiction
-  api.py                  API FastAPI
-  model_cards.json        description des modèles, métriques de BERT et analyse croisée du notebook
+  models.py               chargement des modèles (TF-IDF, BERT, ensemble), versions, prédiction
+  api.py                  API FastAPI versionnée (/v1)
+  tracking.py             journal SQLite des prédictions et retours, statistiques
+  analysis.py             analyse d'erreurs sur le jeu de test
+  model_cards.json        description et historique des modèles, métriques de BERT et de l'ensemble
+  ensemble_config.json    poids, calibration et seuil de l'ensemble
+  experiments.json        résumé des runs MLflow
 ui/
-  streamlit_app.py        point d'entrée et navigation
-  lib.py                  appels à l'API, style et composants partagés
-  views/                  les quatre pages
+  streamlit_app.py        point d'entrée, navigation
+  lib.py                  appels à l'API, thèmes, composants partagés
+  views/                  les cinq pages
 training/
-  train_tfidf.py          entraînement et sauvegarde du modèle TF-IDF
+  train_tfidf.py          entraînement, versioning et sauvegarde du TF-IDF (--mlflow pour l'enregistrer)
+  experiments.py          comparaison de 9 configurations dans MLflow
+  tune_ensemble.py        réglage de l'ensemble TF-IDF + BERT
   export_bert_to_hub.py   publication du checkpoint BERT sur le Hub (à lancer dans Colab)
 deploy/nginx.conf         reverse proxy (un seul port pour l'API et l'interface)
 data/stackoverflow_posts.csv
 notebooks/                notebook d'expérimentation (les deux approches)
-tests/test_api.py         tests de l'API
+tests/                    23 tests de l'API (pytest)
 Dockerfile, start.sh      image Docker et lancement des trois services
-.github/workflows/        tests automatiques à chaque push
+start_local.sh/.ps1       lancement local complet avec BERT
+.github/workflows/        tests à chaque push, release à chaque tag
 render.yaml               configuration du déploiement sur Render
+CHANGELOG.md              historique des versions
 ```

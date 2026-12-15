@@ -169,12 +169,12 @@ with tab_errors:
         conf = pd.DataFrame(a["confusions"])
         heat = alt.Chart(conf).encode(
             x=alt.X("predicted:N", title="proposé à tort", axis=alt.Axis(labelAngle=-40)),
-            y=alt.Y("true:N", title="vrai tag manqué"))
+            y=alt.Y("true:N", title="vrai tag manqué", axis=alt.Axis(labelOverlap=False)))
         st.altair_chart((heat.mark_rect(cornerRadius=3).encode(
             color=alt.Color("n:Q", scale=alt.Scale(scheme="oranges"), title="questions"),
             tooltip=["true", "predicted", "n"]) + heat.mark_text(fontSize=11).encode(
             text="n:Q", color=alt.condition("datum.n > 4", alt.value("white"), alt.value("#16213E")))
-        ).properties(height=300), use_container_width=True)
+        ).properties(height=max(240, 26 * conf["true"].nunique())), use_container_width=True)
         if not conf.empty:
             c = conf.iloc[0]
             st.caption(f"Confusion la plus fréquente : {c['n']} questions étiquetées {c['true']} où le modèle a proposé "
@@ -201,7 +201,7 @@ with tab_errors:
             else:
                 st.dataframe(ex.rename(columns={"title": "question", "true": "vrais tags", "pred": "proposés"}),
                              hide_index=True, use_container_width=True,
-                             column_config={"question": st.column_config.TextColumn(width="large"),
+                             column_config={"question": st.column_config.TextColumn(width="medium"),
                                             "vrais tags": st.column_config.ListColumn(),
                                             "proposés": st.column_config.ListColumn()})
 

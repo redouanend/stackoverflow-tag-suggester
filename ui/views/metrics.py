@@ -3,7 +3,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from lib import COLORS, SHORT, get_static, ink
+from lib import COLORS, SHORT, get_static, ink, kpi_grid
 
 m = get_static("/metrics")
 card_tfidf, card_bert = get_static("/models/tfidf"), get_static("/models/bert")
@@ -12,7 +12,7 @@ models = m["models"]
 n_test = m["test_size"]
 
 st.markdown('<div class="hero"><div class="eyebrow">Évaluation</div><h1>Modèles et métriques</h1>'
-            f"<p>Les deux modèles sont évalués sur le même jeu de test : {n_test} questions jamais vues pendant "
+            f"<p>Les modèles sont évalués sur le même jeu de test : {n_test} questions jamais vues pendant "
             "l'entraînement ni pendant le choix du seuil (découpage 70/15/15, seed 42), 50 tags possibles.</p></div>",
             unsafe_allow_html=True)
 st.write("")
@@ -20,21 +20,20 @@ st.write("")
 # ---------- fiches des deux modèles ----------
 LABELS = {"f1_micro": "F1 micro", "f1_macro": "F1 macro", "precision_micro": "Précision", "recall_micro": "Rappel",
           "jaccard_samples": "Jaccard", "recall_at_3": "Recall@3"}
-cols = st.columns(2, gap="large")
-for col, (name, card, other) in zip(cols, [("tfidf", card_tfidf, "bert"), ("bert", card_bert, "tfidf")]):
-    mt, mo = card["metrics"], models[other]
+shown = [("tfidf", card_tfidf), ("bert", card_bert)] + ([("ensemble", card_ens)] if card_ens.get("metrics") else [])
+NAMES = [n for n, _ in shown]
+cols = st.columns(len(shown), gap="medium" if len(shown) == 3 else "large")
+for col, (name, card) in zip(cols, shown):
+    mt, mo = card["metrics"], models["bert" if name == "tfidf" else "tfidf"]
     with col, st.container(border=True):
         st.markdown(f'<div class="eyebrow" style="color:{COLORS[name]}">{card["family"]}</div>', unsafe_allow_html=True)
         st.markdown(f"### {card['label']}")
         st.caption(card["description"])
-        r1 = st.columns(3)
-        for c, key in zip(r1, ["f1_micro", "precision_micro", "recall_micro"]):
-            c.metric(LABELS[key], f"{mt[key]:.3f}", f"{mt[key] - mo[key]:+.3f}")
-        r2 = st.columns(3)
-        r2[0].metric("Entraînement", f"{mt['train_time_s']:.0f} s" if mt["train_time_s"] >= 10 else f"{mt['train_time_s']:.1f} s",
-                     help=card["hardware"])
-        r2[1].metric("Taille", f"{mt['size_mb']:.0f} Mo" if mt["size_mb"] < 100 else f"{mt['size_mb'] / 1000:.2f} Go")
-        r2[2].metric("Seuil", f"{card['threshold']:.3f}", help=f"Sur le {card['score_kind']}")
+        tt, size = mt.get("train_time_s"), mt["size_mb"]
+        kpi_grid([(LABELS[k], f"{mt[k]:.3f}", mt[k] - mo[k], None) for k in ("f1_micro", "precision_micro", "recall_micro")]
+                 + [("Entraînement", "—" if tt is None else f"{tt:.0f} s" if tt >= 10 else f"{tt:.1f} s", None, card["hardware"]),
+                    ("Taille", f"{size:.0f} Mo" if size < 100 else f"{size / 1000:.2f} Go", None, None),
+                    ("Seuil", f"{card['threshold']:.3f}", None, f"Sur le {card['score_kind']}")])
         with st.expander(f"Historique des versions (actuelle : v{card.get('version') or card['versions'][-1]['version']})",
                          icon=":material/history:"):
             for v in reversed(card.get("versions", [])):
@@ -45,20 +44,20 @@ for col, (name, card, other) in zip(cols, [("tfidf", card_tfidf, "bert"), ("bert
                     f'{COLORS["ok"] if deployed else COLORS["baseline"]}"></span>'
                     f'{"Déployé sur ce serveur" if deployed else "Non déployé sur ce serveur (mémoire)"}</span>',
                     unsafe_allow_html=True)
-st.caption("Les écarts sous chaque métrique sont calculés par rapport à l'autre modèle.")
+st.caption("Écarts sous chaque métrique : le TF-IDF est comparé à BERT, BERT et l'ensemble sont comparés au TF-IDF.")
 
 # ---------- graphique comparatif ----------
 st.subheader("Toutes les métriques côte à côte")
-rows = [{"métrique": LABELS[k], "modèle": SHORT[n], "valeur": models[n][k]} for n in ("tfidf", "bert") for k in LABELS]
+rows = [{"métrique": LABELS[k], "modèle": SHORT[n], "valeur": models[n][k]} for n in NAMES for k in LABELS]
+ORDER = [SHORT[n] for n in NAMES] + ["Baseline"]
 rows.append({"métrique": "F1 micro", "modèle": "Baseline", "valeur": models["baseline"]["f1_micro"]})
 df = pd.DataFrame(rows)
 base = alt.Chart(df).encode(
-    y=alt.Y("modèle:N", title=None, sort=["TF-IDF + SVM", "BERT", "Baseline"], axis=None),
+    y=alt.Y("modèle:N", title=None, sort=ORDER, axis=None),
     x=alt.X("valeur:Q", title=None, scale=alt.Scale(domain=[0, 0.8])),
 )
 bars = base.mark_bar(cornerRadiusEnd=3).encode(
-    color=alt.Color("modèle:N", scale=alt.Scale(domain=["TF-IDF + SVM", "BERT", "Baseline"],
-                                                range=[COLORS["tfidf"], COLORS["bert"], COLORS["baseline"]]),
+    color=alt.Color("modèle:N", scale=alt.Scale(domain=ORDER, range=[COLORS[n] for n in NAMES] + [COLORS["baseline"]]),
                     legend=alt.Legend(orient="top", title=None)),
     tooltip=["modèle", "métrique", alt.Tooltip("valeur:Q", format=".3f")])
 labels = base.mark_text(align="left", dx=4, fontSize=11, color=ink()).encode(text=alt.Text("valeur:Q", format=".3f"))
@@ -100,6 +99,31 @@ c2.metric("Seulement TF-IDF", comp["only_tfidf"], border=True)
 c3.metric("Seulement BERT", comp["only_bert"], border=True)
 st.caption(f"{comp['description']}. {comp['only_tfidf'] + comp['only_bert']} questions ne sont réussies que par un "
            "seul modèle : ils ne voient pas les mêmes indices, ce qui ouvre la piste d'un ensemble TF-IDF + BERT.")
+
+# ---------- réglage de l'ensemble ----------
+if card_ens.get("val_grid"):
+    st.subheader("Combiner les deux modèles : l'ensemble")
+    grid = pd.DataFrame(card_ens["val_grid"])
+    w = card_ens["weight_tfidf"]
+    c1, c2 = st.columns([2, 1], gap="large")
+    with c1:
+        line = alt.Chart(grid).mark_line(point=True, color=COLORS["ensemble"]).encode(
+            x=alt.X("w:Q", title="poids du TF-IDF dans la moyenne (0 = BERT seul, 1 = TF-IDF seul)"),
+            y=alt.Y("f1_val:Q", title="F1 micro de validation", scale=alt.Scale(zero=False)),
+            tooltip=[alt.Tooltip("w:Q", title="poids"), alt.Tooltip("f1_val:Q", format=".4f")])
+        best = alt.Chart(grid[grid["w"] == w]).mark_point(size=220, shape="diamond", filled=True,
+                                                          color=COLORS["tfidf"]).encode(x="w:Q", y="f1_val:Q")
+        st.altair_chart((line + best).properties(height=260), use_container_width=True)
+    with c2:
+        alo = m["comparison"].get("at_least_one_correct", {})
+        st.metric("Poids retenu pour le TF-IDF", f"{w:.2f}", border=True)
+        if alo:
+            st.metric("Au moins un bon tag (test)", f"{alo['ensemble']:.1%}",
+                      f"{alo['ensemble'] - alo['tfidf']:+.1%} vs TF-IDF", border=True)
+    st.caption("Les marges du SVM sont d'abord transformées en probabilités (calibration de Platt sur la validation), "
+               "puis moyennées avec celles de BERT. Le poids et le seuil sont choisis sur la validation ; le test ne "
+               "sert qu'à la mesure finale. Résultat : même F1 micro que le TF-IDF, mais F1 macro et Recall@3 "
+               "meilleurs, car BERT aide sur les tags rares. L'ensemble demande BERT, donc il n'est actif qu'en local.")
 
 # ---------- F1 par tag ----------
 st.subheader("F1 par tag (TF-IDF)")

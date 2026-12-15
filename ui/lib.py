@@ -79,6 +79,11 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .method { font-family: 'JetBrains Mono', monospace; font-size: .75rem; padding: .1rem .45rem; border-radius: .3rem;
           color: #fff; font-weight: 500; }
 .method.get { background: #1C7ED6; } .method.post { background: #2B8A3E; }
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem .6rem; margin: .6rem 0 .8rem 0; }
+.kpi .l { font-size: .74rem; color: var(--faint); }
+.kpi .v { font-size: 1.45rem; font-weight: 600; color: var(--ink); line-height: 1.25; font-variant-numeric: tabular-nums; }
+.kpi .d { font-size: .74rem; font-weight: 600; }
+.kpi .d.up { color: var(--ok_fg); } .kpi .d.down { color: var(--ko_fg); } .kpi .d.flat { color: var(--faint); }
 footer { visibility: hidden; }
 /* Téléphone : marges et titres réduits, pastilles plus petites */
 @media (max-width: 640px) {
@@ -186,6 +191,20 @@ def highlighted_question(question: str, explanations: dict):
         else:
             out.append(html.escape(word))
     st.markdown(f'<div class="qline">{" ".join(out)}</div>', unsafe_allow_html=True)
+
+
+def kpi_grid(items: list[tuple]):
+    """items : (libellé, valeur affichée, écart ou None, aide ou None). Grille compacte, lisible même étroite."""
+    cells = []
+    for label, value, delta, tip in items:
+        d = ""
+        if delta is not None:
+            cls = "up" if delta > 0.0005 else "down" if delta < -0.0005 else "flat"
+            arrow = {"up": "▲", "down": "▼", "flat": "="}[cls]
+            d = f'<div class="d {cls}">{arrow} {delta:+.3f}</div>'
+        title = f' title="{html.escape(tip)}"' if tip else ""
+        cells.append(f'<div class="kpi"{title}><div class="l">{label}</div><div class="v">{value}</div>{d}</div>')
+    st.markdown(f'<div class="kpis">{"".join(cells)}</div>', unsafe_allow_html=True)
 
 
 def available(status: dict, name: str) -> bool:

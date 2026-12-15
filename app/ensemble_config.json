@@ -1,0 +1,200 @@
+{
+  "model_version": "1.0.0",
+  "bert_model": "redouanend/bert-stackoverflow-tags",
+  "tags": [
+    ".net",
+    "actionscript-3",
+    "ajax",
+    "algorithm",
+    "android",
+    "apache-flex",
+    "arrays",
+    "asp.net",
+    "asp.net-mvc",
+    "c",
+    "c#",
+    "c++",
+    "cocoa",
+    "css",
+    "database",
+    "django",
+    "eclipse",
+    "flash",
+    "google-app-engine",
+    "html",
+    "image",
+    "iphone",
+    "java",
+    "javascript",
+    "jquery",
+    "linq",
+    "linux",
+    "multithreading",
+    "mysql",
+    "objective-c",
+    "oop",
+    "performance",
+    "perl",
+    "php",
+    "python",
+    "regex",
+    "ruby",
+    "ruby-on-rails",
+    "sql",
+    "sql-server",
+    "sql-server-2005",
+    "string",
+    "vb.net",
+    "visual-studio",
+    "visual-studio-2008",
+    "winapi",
+    "windows",
+    "wpf",
+    "xcode",
+    "xml"
+  ],
+  "weight_tfidf": 0.8,
+  "platt_a": 4.351008,
+  "platt_b": -1.153982,
+  "threshold": 0.244697,
+  "selection": "meilleur F1 micro de validation sur une grille de poids (pas de 0,05)",
+  "val_grid": [
+    {
+      "w": 0,
+      "threshold": 0.6466,
+      "f1_val": 0.5698
+    },
+    {
+      "w": 0.05,
+      "threshold": 0.6275,
+      "f1_val": 0.5711
+    },
+    {
+      "w": 0.1,
+      "threshold": 0.6055,
+      "f1_val": 0.572
+    },
+    {
+      "w": 0.15,
+      "threshold": 0.5867,
+      "f1_val": 0.5738
+    },
+    {
+      "w": 0.2,
+      "threshold": 0.7526,
+      "f1_val": 0.5765
+    },
+    {
+      "w": 0.25,
+      "threshold": 0.7212,
+      "f1_val": 0.5813
+    },
+    {
+      "w": 0.3,
+      "threshold": 0.5218,
+      "f1_val": 0.5818
+    },
+    {
+      "w": 0.35,
+      "threshold": 0.4991,
+      "f1_val": 0.5845
+    },
+    {
+      "w": 0.4,
+      "threshold": 0.4782,
+      "f1_val": 0.5876
+    },
+    {
+      "w": 0.45,
+      "threshold": 0.5893,
+      "f1_val": 0.5914
+    },
+    {
+      "w": 0.5,
+      "threshold": 0.3269,
+      "f1_val": 0.5942
+    },
+    {
+      "w": 0.55,
+      "threshold": 0.3183,
+      "f1_val": 0.594
+    },
+    {
+      "w": 0.6,
+      "threshold": 0.3046,
+      "f1_val": 0.5952
+    },
+    {
+      "w": 0.65,
+      "threshold": 0.29,
+      "f1_val": 0.5989
+    },
+    {
+      "w": 0.7,
+      "threshold": 0.2769,
+      "f1_val": 0.5998
+    },
+    {
+      "w": 0.75,
+      "threshold": 0.348,
+      "f1_val": 0.6001
+    },
+    {
+      "w": 0.8,
+      "threshold": 0.2447,
+      "f1_val": 0.6004
+    },
+    {
+      "w": 0.85,
+      "threshold": 0.3239,
+      "f1_val": 0.5959
+    },
+    {
+      "w": 0.9,
+      "threshold": 0.315,
+      "f1_val": 0.586
+    },
+    {
+      "w": 0.95,
+      "threshold": 0.3102,
+      "f1_val": 0.5841
+    },
+    {
+      "w": 1,
+      "threshold": 0.3042,
+      "f1_val": 0.5828
+    }
+  ],
+  "test_metrics": {
+    "tfidf": {
+      "f1_micro": 0.5939,
+      "f1_macro": 0.5496,
+      "precision_micro": 0.6027,
+      "recall_micro": 0.5852,
+      "jaccard_samples": 0.534,
+      "recall_at_3": 0.7229
+    },
+    "bert": {
+      "f1_micro": 0.5746,
+      "f1_macro": 0.5286,
+      "precision_micro": 0.6163,
+      "recall_micro": 0.5381,
+      "jaccard_samples": 0.5309,
+      "recall_at_3": 0.7062
+    },
+    "ensemble": {
+      "f1_micro": 0.594,
+      "f1_macro": 0.5753,
+      "precision_micro": 0.5761,
+      "recall_micro": 0.6131,
+      "jaccard_samples": 0.5275,
+      "recall_at_3": 0.7379
+    }
+  },
+  "at_least_one_correct": {
+    "tfidf": 0.7128,
+    "bert": 0.6869,
+    "ensemble": 0.7318
+  },
+  "produced_by": "training/tune_ensemble.py, exécuté sur Colab (GPU T4) le 2026-12-15"
+}
