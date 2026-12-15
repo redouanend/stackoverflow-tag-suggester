@@ -3,12 +3,20 @@
 Lancement : uvicorn app.api:app --port 8000
 Documentation interactive : http://localhost:8000/docs
 
+Deux espaces :
+- routes publiques (/v1/...) : prédiction, modèles, métriques, retours utilisateurs ;
+- routes d'administration (/v1/admin/...) : journal d'usage, analyse d'erreurs, expériences. Elles demandent
+  l'en-tête X-Admin-Token, comparé à la variable d'environnement ADMIN_TOKEN. Le journal contient les questions
+  des utilisateurs : il ne doit pas être visible par tout le monde.
+
 Versioning : toutes les routes sont servies sous /v1. Les anciennes routes sans préfixe restent disponibles
 (cachées de la documentation) pour ne pas casser les clients existants. Chaque réponse porte l'en-tête
 X-API-Version, et les réponses de prédiction donnent la version du modèle utilisé.
 """
 import io
 import json
+import os
+import secrets
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -16,8 +24,9 @@ from pathlib import Path
 from typing import Literal
 
 import pandas as pd
-from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Query, Request, Security, UploadFile
 from fastapi.responses import StreamingResponse
+from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
 from app import models
@@ -25,7 +34,7 @@ from app.analysis import error_analysis, load_test_predictions
 from app.models import ModelUnavailable, Registry, load_cards, load_examples, predict
 from app.tracking import Tracker
 
-API_VERSION = "2.1.0"
+API_VERSION = "2.2.0"
 MAX_FILE_MB = 5
 MAX_ROWS = 5000
 EXPERIMENTS_PATH = Path(__file__).with_name("experiments.json")
@@ -67,7 +76,8 @@ app = FastAPI(
     description="Propose des tags pour une question Stack Overflow avec trois modèles : TF-IDF + LinearSVC, "
                 "BERT fine-tuné, et leur ensemble. Toutes les routes sont versionnées sous /v1.",
     version=API_VERSION,
-    openapi_tags=[{"name": "Prédiction"}, {"name": "Modèles"}, {"name": "Suivi"}, {"name": "Service"}],
+    openapi_tags=[{"name": "Prédiction"}, {"name": "Modèles"}, {"name": "Suivi"}, {"name": "Service"},
+                  {"name": "Admin", "description": "Réservé à l'administrateur : en-tête X-Admin-Token obligatoire"}],
     lifespan=lifespan,
 )
 
@@ -153,7 +163,33 @@ def train_freq() -> dict[str, float]:
     return json.loads(meta.read_text()).get("train_tag_freq", {}) if meta.exists() else {}
 
 
+# ---------- authentification admin ----------
+
+admin_header = APIKeyHeader(name="X-Admin-Token", auto_error=False, description="Jeton d'administration")
+
+
+def admin_mode() -> str:
+    """'token' : jeton exigé ; 'open' : développement local sans jeton ; 'disabled' : en ligne sans jeton configuré."""
+    if os.getenv("ADMIN_TOKEN"):
+        return "token"
+    return "disabled" if os.getenv("RENDER") else "open"
+
+
+def require_admin(token: str | None = Security(admin_header)):
+    mode = admin_mode()
+    if mode == "open":
+        return
+    if mode == "disabled":
+        raise HTTPException(503, "Espace admin désactivé : la variable ADMIN_TOKEN n'est pas définie sur ce serveur.")
+    if not token:
+        raise HTTPException(401, "Jeton d'administration manquant (en-tête X-Admin-Token).",
+                            headers={"WWW-Authenticate": "X-Admin-Token"})
+    if not secrets.compare_digest(token, os.environ["ADMIN_TOKEN"]):  # comparaison en temps constant
+        raise HTTPException(403, "Jeton d'administration invalide.")
+
+
 v1 = APIRouter()
+admin = APIRouter(prefix="/admin", tags=["Admin"], dependencies=[Depends(require_admin)])
 
 
 # ---------- service ----------
@@ -208,7 +244,7 @@ def metrics():
     }
 
 
-@v1.get("/experiments", tags=["Modèles"])
+@admin.get("/experiments")
 def experiments():
     """Résumé des runs MLflow (training/experiments.py) : configurations testées et métriques."""
     if not EXPERIMENTS_PATH.exists():
@@ -228,7 +264,7 @@ def examples(n: int = Query(8, ge=1, le=40)):
     return EXAMPLES[:n]
 
 
-@v1.get("/analysis/errors", tags=["Modèles"])
+@admin.get("/analysis/errors")
 def errors(tag: str | None = Query(None, description="Détail pour un tag : précision, rappel, exemples ratés")):
     """Analyse d'erreurs du TF-IDF sur le jeu de test : confusions entre tags, tags manqués ou en trop."""
     if not TEST_PREDS:
@@ -310,12 +346,25 @@ def feedback(f: Feedback):
     return {"status": "enregistré"}
 
 
-@v1.get("/stats", tags=["Suivi"])
+@admin.get("/stats")
 def stats(hours: int = Query(24 * 7, ge=1, le=24 * 90, description="Fenêtre d'analyse en heures")):
-    """Statistiques d'usage : volume, latence p50/p95, répartition, dérive des tags, satisfaction."""
+    """Statistiques d'usage : volume, latence p50/p95, répartition, dérive, satisfaction, dernières questions."""
     return tracker.stats(train_freq(), hours)
 
 
+@admin.get("/check")
+def admin_check():
+    """Vérifie le jeton (utilisé par l'écran de connexion de l'interface)."""
+    return {"status": "ok", "mode": admin_mode()}
+
+
+@v1.get("/admin-mode", tags=["Service"])
+def get_admin_mode():
+    """'token' (jeton exigé), 'open' (développement local) ou 'disabled' (pas de jeton configuré en ligne)."""
+    return {"mode": admin_mode()}
+
+
+v1.include_router(admin)
 app.include_router(v1, prefix="/v1")
 # Anciennes routes sans préfixe : gardées pour la compatibilité, masquées dans la documentation
 app.include_router(v1, include_in_schema=False)

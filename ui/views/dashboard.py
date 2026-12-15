@@ -6,9 +6,13 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from lib import COLORS, SHORT, api_get, api_post, get_static, ink
+from lib import COLORS, SHORT, admin_get, admin_static, api_get, api_post, get_static, ink
 
-st.markdown('<div class="hero"><div class="eyebrow">Suivi du modèle</div><h1>Dashboard</h1>'
+if not st.session_state.get("admin_ok"):  # garde-fou si la page est ouverte sans passer par la connexion
+    st.error("Page réservée à l'administrateur.")
+    st.stop()
+
+st.markdown('<div class="hero"><div class="eyebrow">Administration · suivi du modèle</div><h1>Dashboard</h1>'
             "<p>Ce que fait le modèle en production (chaque prédiction est journalisée par l'API), ce qu'il rate sur "
             "le jeu de test, et d'où vient la version déployée.</p></div>", unsafe_allow_html=True)
 st.write("")
@@ -43,7 +47,7 @@ with tab_usage:
         demo_traffic()
     c3.button("Actualiser", icon=":material/refresh:", use_container_width=True)
 
-    s = api_get("/stats", hours=hours)
+    s = admin_get("/stats", hours=hours)
     if s["total"] == 0:
         st.info("Aucune prédiction sur cette période. Utilisez l'application ou cliquez sur « Générer du trafic de "
                 "démo ».", icon=":material/info:")
@@ -111,7 +115,7 @@ with tab_usage:
 
 # ---------- dérive ----------
 with tab_drift:
-    s = api_get("/stats", hours=24 * 90)
+    s = admin_get("/stats", hours=24 * 90)
     if s["total"] == 0:
         st.info("Il faut des prédictions pour mesurer la dérive : utilisez l'onglet « Usage en direct ».")
     else:
@@ -151,7 +155,7 @@ with tab_drift:
 
 # ---------- erreurs ----------
 with tab_errors:
-    a = get_static("/analysis/errors")
+    a = admin_static("/analysis/errors", st.session_state.get("admin_token"))
     st.caption(f"Modèle TF-IDF sur les {a['n']} questions du jeu de test.")
     c1, c2 = st.columns([1, 2], gap="large")
     with c1:
@@ -183,7 +187,7 @@ with tab_errors:
     st.markdown("**Zoom sur un tag**")
     tags = get_static("/tags")
     tag = st.selectbox("Tag", tags, index=tags.index("python") if "python" in tags else 0, label_visibility="collapsed")
-    detail = api_get("/analysis/errors", tag=tag)["tag"]
+    detail = admin_get("/analysis/errors", tag=tag)["tag"]
     k = st.columns(3)
     k[0].metric("Précision", f"{detail['precision']:.2f}", border=True, help="Quand le modèle propose ce tag, a-t-il raison ?")
     k[1].metric("Rappel", f"{detail['recall']:.2f}", border=True, help="Quand la question porte ce tag, le retrouve-t-il ?")
@@ -207,7 +211,7 @@ with tab_errors:
 
 # ---------- expériences ----------
 with tab_exp:
-    e = get_static("/experiments")
+    e = admin_static("/experiments", st.session_state.get("admin_token"))
     runs = pd.DataFrame([{"configuration": r["name"], "run": r["run_id"], "déployé": r["deployed"], **r["metrics"]}
                          for r in e["runs"]]).sort_values("f1_micro_val", ascending=False)
     st.markdown(f"{len(runs)} configurations enregistrées dans MLflow (expérience `{e['experiment']}`, données "

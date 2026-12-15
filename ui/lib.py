@@ -128,6 +128,27 @@ def api_post(path: str, **kwargs):
     return None, f"Erreur {r.status_code} : {_detail(r)}"
 
 
+def admin_headers() -> dict:
+    token = st.session_state.get("admin_token")
+    return {"X-Admin-Token": token} if token else {}
+
+
+def admin_get(path: str, **params):
+    """Route d'administration (/v1/admin/...) : le jeton saisi à la connexion est envoyé dans l'en-tête."""
+    r = requests.get(f"{API_URL}{API_PREFIX}/admin{path}", params=params, headers=admin_headers(), timeout=15)
+    r.raise_for_status()
+    return r.json()
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def admin_static(path: str, _token: str | None):
+    """Données d'admin qui ne changent pas (analyse d'erreurs, expériences). Le jeton n'entre pas dans la clé du cache."""
+    r = requests.get(f"{API_URL}{API_PREFIX}/admin{path}", headers={"X-Admin-Token": _token} if _token else {},
+                     timeout=15)
+    r.raise_for_status()
+    return r.json()
+
+
 @st.cache_data(ttl=20, show_spinner=False)
 def get_status():
     try:

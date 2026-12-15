@@ -49,14 +49,14 @@ Documentation interactive : `/api/docs` sur le site déployé, `http://localhost
 | GET | `/v1/models` | Modèles disponibles, état, version, métriques principales |
 | GET | `/v1/models/{name}` | Fiche d'un modèle : description, historique des versions, seuil, métriques, F1 par tag |
 | GET | `/v1/metrics` | Comparaison des modèles (et de la baseline) sur le même jeu de test |
-| GET | `/v1/experiments` | Runs MLflow : configurations testées, métriques, configuration déployée |
-| GET | `/v1/analysis/errors` | Analyse d'erreurs sur le test (confusions, exemples ratés, détail par tag) |
 | GET | `/v1/tags`, `/v1/examples` | Les 50 tags ; questions du test avec leurs vrais tags |
 | POST | `/v1/predict` | Une question : tags, scores, seuil, latence, version ; `"explain": true` donne les mots qui justifient chaque tag |
 | POST | `/v1/predict/compare` | La même question envoyée à tous les modèles disponibles |
 | POST | `/v1/predict/batch` | Fichier CSV avec une colonne `title` → même CSV avec une colonne `predicted_tags` |
 | POST | `/v1/feedback` | Retour utilisateur (utile / pas utile) sur une prédiction |
-| GET | `/v1/stats` | Volume, latence p50/p95, répartition, dérive des tags, satisfaction |
+| GET | `/v1/admin/stats` | **Admin** : volume, latence p50/p95, dérive des tags, satisfaction, dernières questions |
+| GET | `/v1/admin/analysis/errors` | **Admin** : analyse d'erreurs sur le test (confusions, exemples ratés, détail par tag) |
+| GET | `/v1/admin/experiments` | **Admin** : runs MLflow, configuration déployée |
 
 ```bash
 # Une question (-i pour voir l'en-tête X-API-Version)
@@ -68,15 +68,21 @@ curl -i -X POST http://localhost:8000/v1/predict -H "Content-Type: application/j
 curl -X POST "http://localhost:8000/v1/predict/batch?model=tfidf&k_max=3" -F "file=@questions.csv" -o predictions.csv
 ```
 
-Limites du batch : 5 Mo et 5 000 lignes par fichier. Codes d'erreur : 422 (entrée invalide), 400 (CSV illisible ou sans `title`), 404, 413 (trop gros), 503 (modèle indisponible).
+**Utilisateur et administrateur** : les routes `/v1/admin/...` exigent l'en-tête `X-Admin-Token`, comparé à la variable `ADMIN_TOKEN` (401 s'il manque, 403 s'il est faux). Le journal contient les questions des utilisateurs, il ne doit pas être public. Sans `ADMIN_TOKEN`, l'espace admin est ouvert en local et désactivé en ligne. Sur Render, `render.yaml` fait générer le jeton ; son propriétaire le lit dans *Environment*.
+
+```bash
+curl -H "X-Admin-Token: $ADMIN_TOKEN" https://stackoverflow-tag-suggester.onrender.com/api/v1/admin/stats
+```
+
+Limites du batch : 5 Mo et 5 000 lignes par fichier. Codes d'erreur : 422 (entrée invalide), 400 (CSV illisible ou sans `title`), 401 / 403 (jeton admin manquant ou faux), 404, 413 (trop gros), 503 (modèle ou espace admin indisponible).
 
 ## 3. Interface (Streamlit)
 
-L'interface n'appelle que l'API. Cinq pages, en thème clair ou sombre (menu en haut à droite), utilisables sur téléphone :
+L'interface n'appelle que l'API. Le menu a deux sections : **Application** (public) et **Administration** (connexion par jeton, puis Dashboard). Thème clair ou sombre (menu en haut à droite), utilisable sur téléphone :
 
 - **Suggérer des tags** : choix du modèle (TF-IDF, BERT, ensemble, ou comparaison), questions du jeu de test en un clic (tags colorés juste / en trop / manqué), graphique des 5 meilleurs candidats avec le seuil, explication mot par mot, pouces pour donner son avis, historique de la session.
 - **Fichier CSV** : envoi d'un fichier ou de l'exemple, prédiction, filtres, graphique des tags proposés, téléchargement. Avec une colonne `tags`, l'application calcule le F1 micro, la précision et le rappel.
-- **Dashboard** : usage en direct (volume, latence p50/p95, routes, satisfaction, dernières prédictions), dérive des tags par rapport à l'entraînement, analyse d'erreurs interactive, expériences MLflow, versions déployées. Un bouton envoie du trafic de démo (marqué comme tel dans le journal).
+- **Dashboard** (admin) : usage en direct (volume, latence p50/p95, routes, satisfaction, dernières prédictions), dérive des tags par rapport à l'entraînement, analyse d'erreurs interactive, expériences MLflow, versions déployées. Un bouton envoie du trafic de démo (marqué comme tel dans le journal).
 - **Modèles et métriques** : fiches des trois modèles avec leur historique de versions, toutes les métriques côte à côte, complémentarité, réglage de l'ensemble, F1 par tag, choix du déploiement.
 - **API** : architecture, routes, requêtes à essayer en direct avec l'équivalent `curl`.
 
@@ -143,7 +149,7 @@ app/
 ui/
   streamlit_app.py        point d'entrée, navigation
   lib.py                  appels à l'API, thèmes, composants partagés
-  views/                  les cinq pages
+  views/                  les pages (dont admin_login.py et dashboard.py, réservés à l'admin)
 training/
   train_tfidf.py          entraînement, versioning et sauvegarde du TF-IDF (--mlflow pour l'enregistrer)
   experiments.py          comparaison de 9 configurations dans MLflow
@@ -152,7 +158,7 @@ training/
 deploy/nginx.conf         reverse proxy (un seul port pour l'API et l'interface)
 data/stackoverflow_posts.csv
 notebooks/                notebook d'expérimentation (les deux approches)
-tests/                    23 tests de l'API (pytest)
+tests/                    27 tests de l'API (pytest), dont le contrôle d'accès admin
 Dockerfile, start.sh      image Docker et lancement des trois services
 start_local.sh/.ps1       lancement local complet avec BERT
 .github/workflows/        tests à chaque push, release à chaque tag

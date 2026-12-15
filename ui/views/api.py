@@ -41,23 +41,26 @@ with right:
         ("get", "/models", "Modèles disponibles, état, version, métriques"),
         ("get", "/models/{name}", "Fiche d'un modèle, historique, F1 par tag"),
         ("get", "/metrics", "Comparaison des modèles sur le test"),
-        ("get", "/experiments", "Runs MLflow et configuration retenue"),
-        ("get", "/analysis/errors", "Analyse d'erreurs sur le test"),
         ("get", "/tags", "Les 50 tags possibles"),
         ("get", "/examples", "Questions du test et vrais tags"),
         ("post", "/predict", "Une question : tags, scores, explication"),
         ("post", "/predict/compare", "La même question à tous les modèles"),
         ("post", "/predict/batch", "Un CSV, le même CSV avec les tags"),
         ("post", "/feedback", "Retour utilisateur sur une prédiction"),
-        ("get", "/stats", "Usage, latence, dérive, satisfaction"),
+        ("get", "/admin/stats", "Usage, latence, dérive, questions posées"),
+        ("get", "/admin/analysis/errors", "Analyse d'erreurs sur le test"),
+        ("get", "/admin/experiments", "Runs MLflow et configuration retenue"),
     ]
     st.markdown("".join(f'<div style="margin-bottom:.35rem"><span class="method {m}">{m.upper()}</span> '
-                        f'<code>/v1{p}</code> <span class="legend">{d}</span></div>' for m, p, d in routes),
+                        f'<code>/v1{p}</code>{' <span class="method" style="background:#868E96">admin</span>' if p.startswith("/admin") else ""} <span class="legend">{d}</span></div>'
+                        for m, p, d in routes),
                 unsafe_allow_html=True)
     st.markdown("**Versioning** : préfixe `/v1`, en-tête `X-API-Version` sur chaque réponse, version du modèle "
                 "dans chaque prédiction. Les anciennes routes sans préfixe répondent encore (compatibilité).")
+    st.markdown("**Admin** : les routes `/v1/admin/...` exigent l'en-tête `X-Admin-Token` (401 s'il manque, 403 "
+                "s'il est faux). Le journal contient les questions des utilisateurs.")
     st.markdown("**Codes d'erreur** : `422` entrée invalide (validation Pydantic), `400` CSV illisible ou sans "
-                "colonne `title`, `413` fichier trop gros, `503` modèle indisponible.")
+                "colonne `title`, `401` / `403` jeton admin manquant ou faux, `413` fichier trop gros, `503` modèle indisponible.")
 
 st.divider()
 st.subheader("Essayer en direct")
@@ -67,7 +70,7 @@ TRY = {
     "POST /predict/compare": ("post", "/predict/compare", {"question": "LINQ query to group by and sum in C#", "k_max": 3}),
     "POST /predict (erreur 422)": ("post", "/predict", {"question": "", "model": "gpt"}),
     "GET /version": ("get", "/version", None),
-    "GET /stats": ("get", "/stats", None),
+    "GET /admin/stats sans jeton": ("get", "/admin/stats", None),
     "GET /metrics": ("get", "/metrics", None),
 }
 choice = st.segmented_control("Requête", list(TRY), default="POST /predict", key="try") or "POST /predict"

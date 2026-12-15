@@ -13,3 +13,7 @@ services:
       # redouanend/bert-stackoverflow-tags
       - key: BERT_MODEL_ID
         value: ""
+      # Jeton de l'espace admin (dashboard, routes /v1/admin) : Render génère une valeur aléatoire,
+      # visible par le propriétaire du service dans Environment. Sans jeton, l'espace admin est désactivé en ligne.
+      - key: ADMIN_TOKEN
+        generateValue: true

@@ -138,23 +138,23 @@ def test_feedback_and_stats(client):
     pid = client.post("/v1/predict", json={"question": "How to use jQuery ajax"}).json()["prediction_id"]
     assert client.post("/v1/feedback", json={"prediction_id": pid, "useful": True}).status_code == 201
     assert client.post("/v1/feedback", json={"prediction_id": 10**9, "useful": True}).status_code == 404
-    s = client.get("/v1/stats").json()
+    s = client.get("/v1/admin/stats").json()
     assert s["total"] >= 1 and s["feedback"]["useful"] >= 1
     assert 0 <= s["drift"]["tvd"] <= 1
     assert "p95" in s["latency_ms"]["tfidf"]
 
 
 def test_error_analysis(client):
-    a = client.get("/v1/analysis/errors").json()
+    a = client.get("/v1/admin/analysis/errors").json()
     assert a["n"] == client.get("/v1/metrics").json()["test_size"]
     assert sum(a["outcomes"].values()) == a["n"]
-    d = client.get("/v1/analysis/errors?tag=python").json()["tag"]
+    d = client.get("/v1/admin/analysis/errors?tag=python").json()["tag"]
     assert 0 <= d["recall"] <= 1
-    assert client.get("/v1/analysis/errors?tag=cobol").status_code == 404
+    assert client.get("/v1/admin/analysis/errors?tag=cobol").status_code == 404
 
 
 def test_experiments(client):
-    e = client.get("/v1/experiments").json()
+    e = client.get("/v1/admin/experiments").json()
     assert e["deployed"] in [r["name"] for r in e["runs"]]
 
 
@@ -203,3 +203,33 @@ def test_ensemble_loads_versioned_config(client):
     finally:
         for n in ("bert", "ensemble"):
             api.registry._models.pop(n, None)
+
+
+# ---------- séparation utilisateur / admin ----------
+
+def test_admin_routes_require_token(client, monkeypatch):
+    monkeypatch.setenv("ADMIN_TOKEN", "secret-de-test")
+    for path in ("/v1/admin/stats", "/v1/admin/analysis/errors", "/v1/admin/experiments"):
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers={"X-Admin-Token": "faux"}).status_code == 403
+        assert client.get(path, headers={"X-Admin-Token": "secret-de-test"}).status_code == 200
+    assert client.get("/admin/stats").status_code == 401  # l'ancienne route sans /v1 est protégée aussi
+    assert client.get("/v1/admin-mode").json() == {"mode": "token"}
+
+
+def test_public_routes_stay_open_with_token(client, monkeypatch):
+    monkeypatch.setenv("ADMIN_TOKEN", "secret-de-test")
+    assert client.post("/v1/predict", json={"question": "Python list sort"}).status_code == 200
+    assert client.get("/v1/metrics").status_code == 200
+
+
+def test_admin_disabled_online_without_token(client, monkeypatch):
+    monkeypatch.delenv("ADMIN_TOKEN", raising=False)
+    monkeypatch.setenv("RENDER", "true")
+    assert client.get("/v1/admin/stats").status_code == 503
+
+
+def test_openapi_marks_admin_routes(client):
+    paths = client.get("/openapi.json").json()["paths"]
+    assert "/v1/admin/stats" in paths and "/v1/stats" not in paths
+    assert paths["/v1/admin/stats"]["get"]["security"]

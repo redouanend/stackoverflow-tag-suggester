@@ -19,14 +19,22 @@ if st.session_state.status is None:
         st.rerun()
     st.stop()
 
-pages = [
+# Deux espaces : les pages utilisateur sont publiques, le dashboard n'apparaît qu'après connexion admin
+# (il affiche les questions posées par les utilisateurs). L'API vérifie le jeton de son côté.
+user_pages = [
     st.Page("views/suggest.py", title="Suggérer des tags", icon=":material/sell:", default=True),
     st.Page("views/batch.py", title="Fichier CSV", icon=":material/table_view:", url_path="fichier-csv"),
-    st.Page("views/dashboard.py", title="Dashboard", icon=":material/dashboard:", url_path="dashboard"),
     st.Page("views/metrics.py", title="Modèles et métriques", icon=":material/monitoring:", url_path="metriques"),
     st.Page("views/api.py", title="API", icon=":material/api:", url_path="guide-api"),
 ]
+if st.session_state.get("admin_ok"):
+    admin_pages = [st.Page("views/dashboard.py", title="Dashboard", icon=":material/dashboard:", url_path="dashboard")]
+else:
+    admin_pages = [st.Page("views/admin_login.py", title="Connexion admin", icon=":material/lock:", url_path="admin")]
+pages = {"Application": user_pages, "Administration": admin_pages}
 nav = st.navigation(pages)
+if st.session_state.pop("goto_dashboard", False):
+    st.switch_page(admin_pages[0])
 
 with st.sidebar:
     st.markdown('<div class="eyebrow">Projet NLP, EPF</div>', unsafe_allow_html=True)
@@ -41,6 +49,13 @@ with st.sidebar:
                         f"<br><span class='legend'>{h['model']} : {', '.join(h['tags'])}</span></div>",
                         unsafe_allow_html=True)
     st.divider()
+    if st.session_state.get("admin_ok"):
+        st.markdown('<span class="status"><span class="dot" style="background:#2F9E44"></span>'
+                    "<b>Admin</b>&nbsp;connecté</span>", unsafe_allow_html=True)
+        if st.button("Se déconnecter", icon=":material/logout:", use_container_width=True):
+            for k in ("admin_ok", "admin_token"):
+                st.session_state.pop(k, None)
+            st.rerun()
     st.link_button("Documentation interactive de l'API", f"{PUBLIC_API_URL}/docs", icon=":material/open_in_new:",
                    use_container_width=True)
     st.link_button("Code source (GitHub)", "https://github.com/redouanend/stackoverflow-tag-suggester",

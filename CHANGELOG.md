@@ -6,6 +6,21 @@ CORRECTIF (correction).
 
 Les modèles ont leur propre version, indiquée dans chaque prédiction (`model_version`) et dans `GET /v1/version`.
 
+## [2.2.0] - 2026-12-15
+
+### Ajouté
+- Séparation utilisateur / administrateur. Les routes de suivi passent sous `/v1/admin/...` et exigent l'en-tête
+  `X-Admin-Token` (401 s'il manque, 403 s'il est faux, comparaison en temps constant). Sans `ADMIN_TOKEN`, l'espace
+  admin est ouvert en local (développement) et désactivé en ligne (503).
+- Interface : deux sections dans le menu, « Application » (public) et « Administration » (connexion par jeton, puis
+  Dashboard). Le Dashboard n'est plus accessible aux visiteurs : il affiche les questions posées par les utilisateurs.
+- `GET /v1/admin-mode`, `GET /v1/admin/check`, jeton généré par Render (`render.yaml`).
+
+### Modifié
+- `/v1/stats`, `/v1/analysis/errors` et `/v1/experiments` deviennent `/v1/admin/stats`, `/v1/admin/analysis/errors`
+  et `/v1/admin/experiments`. C'est un changement incompatible : il est fait en version mineure parce que ces routes
+  ont été publiées le jour même, sans client externe.
+
 ## [2.1.0] - 2026-12-15
 
 ### Ajouté
